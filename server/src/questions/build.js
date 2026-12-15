@@ -1,0 +1,252 @@
+// Turns a question spec + verified facts into answer, options, difficulty and draft wording.
+// Pure and deterministic: generation and validation both call it, so answers are always
+// derived from source data by code, never by the language model.
+import { createHash } from 'node:crypto';
+
+export class QuestionError extends Error {}
+
+const num = (v) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+const SUFFIX = { km2: ' km²', m: ' m', km: ' km', d: ' days' };
+export const formatValue = (v, unit) => `${num(v)}${SUFFIX[unit] ?? ''}`;
+export const yearOf = (f) => (f.validFrom ? new Date(f.validFrom).getUTCFullYear() : null);
+
+const sized = (noun) => ({
+  kind: 'number',
+  comparative: { max: 'larger', min: 'smaller' },
+  superlative: { max: 'largest', min: 'smallest' },
+  hl: (c, y) => `Which ${y ? 'had' : 'has'} the ${c} ${noun}${y ? ` in ${y}` : ''}?`,
+  mc: (s, y) => `Which of these ${y ? 'had' : 'has'} the ${s} ${noun}${y ? ` in ${y}` : ''}?`,
+  rank: (s, l, y) => `Rank these from ${s} to ${l} ${noun}${y ? ` (${y})` : ''}.`,
+  claim: (a, c, b, y) => `${a} ${y ? 'had' : 'has'} a ${c} ${noun} than ${b}${y ? ` in ${y}` : ''}.`,
+});
+
+export const PREDICATES = {
+  area: {
+    ...sized('area'), margin: 0.1,
+    ask: (s) => `What is the area of ${s}, in km²?`,
+    state: (f) => `${f.subject} covers ${formatValue(f.numericalValue, f.unit)}`,
+  },
+  population: {
+    ...sized('population'), margin: 0.1, timeSeries: true,
+    ask: (s, y) => `What was the population of ${s} in ${y}?`,
+    state: (f) => `${f.subject} had a population of ${formatValue(f.numericalValue, f.unit)} in ${yearOf(f)}`,
+  },
+  elevation: {
+    kind: 'number', margin: 0.01,
+    comparative: { max: 'higher', min: 'lower' },
+    superlative: { max: 'highest', min: 'lowest' },
+    hl: (c) => `Which mountain is ${c}?`,
+    mc: (s) => `Which of these mountains is the ${s}?`,
+    rank: (s, l) => `Rank these mountains from ${s} to ${l}.`,
+    claim: (a, c, b) => `${a} is ${c} than ${b}.`,
+    ask: (s) => `How high is ${s} above sea level, in metres?`,
+    state: (f) => `${f.subject} rises to ${formatValue(f.numericalValue, f.unit)} above sea level`,
+  },
+  height: {
+    kind: 'number', margin: 0.05,
+    comparative: { max: 'taller', min: 'shorter' },
+    superlative: { max: 'tallest', min: 'shortest' },
+    hl: (c) => `Which skyscraper is ${c}?`,
+    mc: (s) => `Which of these skyscrapers is the ${s}?`,
+    rank: (s, l) => `Rank these skyscrapers from ${s} to ${l}.`,
+    claim: (a, c, b) => `${a} is ${c} than ${b}.`,
+    ask: (s) => `How tall is ${s}, in metres?`,
+    state: (f) => `${f.subject} is ${formatValue(f.numericalValue, f.unit)} tall`,
+  },
+  length: {
+    kind: 'number', margin: 0.08,
+    comparative: { max: 'longer', min: 'shorter' },
+    superlative: { max: 'longest', min: 'shortest' },
+    hl: (c) => `Which river is ${c}?`,
+    mc: (s) => `Which of these rivers is the ${s}?`,
+    rank: (s, l) => `Rank these rivers from ${s} to ${l}.`,
+    claim: (a, c, b) => `${a} is ${c} than ${b}.`,
+    ask: (s) => `How long is ${s}, in kilometres?`,
+    state: (f) => `${f.subject} is ${formatValue(f.numericalValue, f.unit)} long`,
+  },
+  orbitalPeriod: {
+    kind: 'number', margin: 0.1,
+    comparative: { max: 'longer', min: 'less time' },
+    superlative: { max: 'longest', min: 'shortest' },
+    hl: (c) => `Which takes ${c} to orbit the Sun?`,
+    mc: (s) => `Which of these takes the ${s} time to orbit the Sun?`,
+    rank: (s, l) => `Rank these from ${s} to ${l} time to orbit the Sun.`,
+    claim: (a, c, b) => `${a} takes ${c} to orbit the Sun than ${b}.`,
+    ask: (s) => `How many days does ${s} take to orbit the Sun?`,
+    state: (f) => `${f.subject} orbits the Sun once every ${formatValue(f.numericalValue, f.unit)}`,
+  },
+  atomicNumber: {
+    kind: 'number', margin: 0.1, answerUnit: 'number', // "count" would read as "people" in the game
+    comparative: { max: 'higher', min: 'lower' },
+    superlative: { max: 'highest', min: 'lowest' },
+    hl: (c) => `Which element has the ${c} atomic number?`,
+    mc: (s) => `Which of these elements has the ${s} atomic number?`,
+    rank: (s, l) => `Rank these elements from ${s} to ${l} atomic number.`,
+    claim: (a, c, b) => `${a} has a ${c} atomic number than ${b}.`,
+    ask: (s) => `What is the atomic number of ${s}?`,
+    state: (f) => `${f.subject} has atomic number ${formatValue(f.numericalValue, f.unit)}`,
+  },
+  capital: {
+    kind: 'entity',
+    ask: (s) => `What is the capital of ${s}?`,
+    assert: (o, s) => `${o} is the capital of ${s}.`,
+    state: (f) => `The capital of ${f.subject} is ${f.object}`,
+  },
+  currency: {
+    kind: 'entity',
+    ask: (s) => `What is the official currency of ${s}?`,
+    assert: (o, s) => `The ${o} is the official currency of ${s}.`,
+    state: (f) => `The official currency of ${f.subject} is the ${f.object}`,
+  },
+  locatedIn: {
+    kind: 'entity',
+    ask: (s) => `In which country is the World Heritage Site ${s}?`,
+    assert: (o, s) => `The World Heritage Site ${s} is in ${o}.`,
+    state: (f) => `${f.subject} is a World Heritage Site in ${f.object}`,
+  },
+  redListStatus: {
+    kind: 'entity',
+    ask: (s) => `What is the IUCN Red List status of the ${s}?`,
+    assert: (o, s) => `The ${s} is listed as "${o}" on the IUCN Red List.`,
+    state: (f) => `The ${f.subject} is listed as "${f.object}" on the IUCN Red List`,
+  },
+};
+
+const LETTERS = 'abcdefgh';
+const flip = { max: 'min', min: 'max' };
+
+function difficultyFromRatio(sortedValues) {
+  let min = Infinity;
+  for (let i = 1; i < sortedValues.length; i++) {
+    const [a, b] = [sortedValues[i - 1], sortedValues[i]].map(Math.abs);
+    min = Math.min(min, Math.max(a, b) / Math.min(a, b));
+  }
+  return min >= 2 ? 'easy' : min >= 1.3 ? 'medium' : 'hard';
+}
+
+/**
+ * spec: { type, mode, predicate, factIds, direction?, funFactId? }
+ * facts: Map factId -> VerifiedFact (lean)
+ */
+export function buildQuestion(spec, facts) {
+  const p = PREDICATES[spec.predicate];
+  if (!p) throw new QuestionError(`No question templates for ${spec.predicate}`);
+  const get = (id) => {
+    const f = facts.get(id);
+    if (!f) throw new QuestionError(`Fact ${id} not found`);
+    if (f.verificationStatus !== 'VERIFIED') throw new QuestionError(`Fact ${id} is ${f.verificationStatus}`);
+    if (f.validUntil && new Date(f.validUntil) <= new Date()) throw new QuestionError(`Fact ${id} has expired`);
+    return f;
+  };
+  const list = spec.factIds.map(get);
+  if (new Set(spec.factIds).size !== spec.factIds.length && spec.mode !== 'entity-claim') throw new QuestionError('Repeated fact');
+  for (const f of list) if (f.predicate !== spec.predicate) throw new QuestionError(`Fact ${f.factId} is not about ${spec.predicate}`);
+
+  const numbers = []; // numbers the wording may mention
+  const addYear = (f) => yearOf(f) && numbers.push(yearOf(f));
+  let out;
+
+  if (spec.mode === 'entity-mc') {
+    const subject = list[0];
+    const order = spec.optionOrder.map(get);
+    if (new Set(order.map((f) => f.objectId)).size !== order.length) throw new QuestionError('Two options share the same answer');
+    const options = order.map((f, i) => ({ id: LETTERS[i], label: f.object }));
+    const correct = order.findIndex((f) => f.objectId === subject.objectId);
+    if (correct < 0) throw new QuestionError('Correct answer missing from options');
+    out = {
+      options, answer: LETTERS[correct], difficulty: 'medium',
+      prompt: p.ask(subject.subject), explanation: `${p.state(subject)}.`,
+      mention: [subject.object], noLeak: [subject.object], subjects: [subject.subject],
+      promptMustInclude: [subject.subject],
+    };
+  } else if (spec.mode === 'entity-claim') {
+    const [subject, claim] = list;
+    const answer = subject.objectId === claim.objectId;
+    const prompt = p.assert(claim.object, subject.subject);
+    const must = [claim.object, subject.subject];
+    out = {
+      options: [], answer, difficulty: 'easy', prompt,
+      explanation: answer ? `True. ${p.state(subject)}.` : `False. ${p.state(claim)}. ${p.state(subject)}.`,
+      mention: [subject.object], noLeak: [], subjects: [subject.subject],
+      promptMustInclude: must, promptOrder: [...must].sort((a, b) => prompt.indexOf(a) - prompt.indexOf(b)),
+    };
+  } else if (spec.mode === 'compare' || spec.mode === 'compare-claim') {
+    if (p.kind !== 'number') throw new QuestionError('Comparison needs a numeric predicate');
+    if (new Set(list.map((f) => f.unit)).size !== 1) throw new QuestionError('Mixed units');
+    const year = p.timeSeries ? yearOf(list[0]) : null;
+    if (p.timeSeries && list.some((f) => yearOf(f) !== year)) throw new QuestionError('Values are from different years');
+    const dir = spec.direction;
+    const sorted = [...list].sort((a, b) => (dir === 'max' ? b.numericalValue - a.numericalValue : a.numericalValue - b.numericalValue));
+    for (let i = 1; i < sorted.length; i++) {
+      const [a, b] = [sorted[i - 1].numericalValue, sorted[i].numericalValue];
+      if (Math.abs(a - b) < p.margin * Math.max(a, b)) throw new QuestionError(`Values too close to compare fairly (${a} vs ${b})`);
+    }
+    list.forEach((f) => { numbers.push(f.numericalValue); addYear(f); });
+    if (list.length === 2) {
+      const [hi, lo] = [Math.max(...list.map((f) => f.numericalValue)), Math.min(...list.map((f) => f.numericalValue))];
+      numbers.push(hi - lo, Math.round((hi / lo) * 10) / 10);
+    }
+    const explanation = `${sorted.map((f) => p.state(f)).join('. ')}.`;
+    const difficulty = difficultyFromRatio(sorted.map((f) => f.numericalValue));
+    const options = list.map((f, i) => ({ id: LETTERS[i], label: f.subject }));
+    const idOf = (f) => LETTERS[list.indexOf(f)];
+    const subjects = list.map((f) => f.subject);
+    const withYear = (words) => (year ? [...words, String(year)] : words);
+
+    if (spec.mode === 'compare-claim') {
+      const [a, b] = list;
+      const answer = dir === 'max' ? a.numericalValue > b.numericalValue : a.numericalValue < b.numericalValue;
+      out = {
+        options: [], answer, difficulty, prompt: p.claim(a.subject, p.comparative[dir], b.subject, year), explanation, mention: subjects, noLeak: [], subjects,
+        promptMustInclude: withYear([a.subject, b.subject, p.comparative[dir]]), promptOrder: [a.subject, b.subject],
+      };
+    } else if (spec.type === 'RANKING') {
+      out = {
+        options, answer: sorted.map(idOf), difficulty, prompt: p.rank(p.superlative[dir], p.superlative[flip[dir]], year), explanation, mention: subjects, noLeak: [], subjects,
+        promptMustInclude: withYear([p.superlative[dir], p.superlative[flip[dir]]]), promptOrder: [p.superlative[dir], p.superlative[flip[dir]]],
+      };
+    } else {
+      const prompt = list.length === 2 ? p.hl(p.comparative[dir], year) : p.mc(p.superlative[dir], year);
+      const word = list.length === 2 ? p.comparative[dir] : p.superlative[dir];
+      out = { options, answer: idOf(sorted[0]), difficulty, prompt, explanation, mention: [sorted[0].subject], noLeak: [], subjects, promptMustInclude: withYear([word]) };
+    }
+  } else if (spec.mode === 'value') {
+    if (p.kind !== 'number') throw new QuestionError('Estimation needs a numeric predicate');
+    const [f] = list;
+    numbers.push(f.numericalValue);
+    addYear(f);
+    out = {
+      options: [], answer: f.numericalValue, unit: p.answerUnit ?? f.unit, difficulty: 'hard',
+      prompt: p.ask(f.subject, yearOf(f)), explanation: `${p.state(f)}.`,
+      mention: [], mentionNumbers: [f.numericalValue], noLeak: [], noLeakNumbers: [f.numericalValue], subjects: [f.subject],
+      promptMustInclude: yearOf(f) && p.timeSeries ? [f.subject, String(yearOf(f))] : [f.subject],
+    };
+  } else {
+    throw new QuestionError(`Unknown mode ${spec.mode}`);
+  }
+
+  let funFact = null;
+  if (spec.funFactId) {
+    const ff = get(spec.funFactId);
+    if (ff.subjectKey !== list[0].subjectKey || ff.predicate === spec.predicate) throw new QuestionError('Fun fact must be another fact about the same subject');
+    funFact = `${PREDICATES[ff.predicate].state(ff)}.`;
+    if (ff.numericalValue != null) numbers.push(ff.numericalValue);
+    addYear(ff);
+  }
+
+  return {
+    ...out,
+    funFact,
+    numbers,
+    unit: out.unit ?? null,
+    factSnapshot: [...list, ...(spec.funFactId ? [facts.get(spec.funFactId)] : [])].map((f) => ({
+      factId: f.factId, subject: f.subject, value: f.objectId ? f.object : f.numericalValue, unit: f.unit, observedAt: f.validFrom,
+    })),
+  };
+}
+
+// Same facts asked the same way = same question, whatever the wording, option order or direction.
+export function fingerprint(spec) {
+  const ids = spec.mode === 'entity-mc' ? [spec.factIds[0]] : spec.mode === 'entity-claim' ? spec.factIds : [...spec.factIds].sort();
+  return createHash('sha1').update([spec.type, spec.mode, spec.predicate, ...ids].join('|')).digest('hex');
+}
