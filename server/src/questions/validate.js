@@ -12,6 +12,9 @@ export function numbersIn(text) {
 
 const near = (a, b) => Math.abs(a - b) <= 0.01 * Math.max(Math.abs(a), Math.abs(b));
 const has = (text, s) => String(text).toLowerCase().includes(String(s).toLowerCase());
+// Whole words only, so the answer "W" (tungsten) isn't "revealed" by the word "What".
+const words = (s) => ` ${String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const hasWords = (text, s) => words(text).includes(words(s));
 const tokens = (s) => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 export function jaccard(a, b) {
   const [x, y] = [tokens(a), tokens(b)];
@@ -59,7 +62,7 @@ export function checkQuestion(q, facts, { similar = [], maxFactAgeDays = 60, now
   // Puzzles are made of numbers; for facts, a number in the question can leak the answer.
   const promptNumbers = rebuilt.puzzle ? [] : numbersIn(q.prompt).filter((n) => !(n <= 12 && Number.isInteger(n)));
   const leaks = [
-    ...rebuilt.noLeak.filter((s) => has(q.prompt, s)),
+    ...rebuilt.noLeak.filter((s) => hasWords(q.prompt, s)),
     ...promptNumbers.filter((n) => !allowedPromptNumbers.includes(n) && !nameNumbers.includes(n)),
   ];
   add('ambiguity', leaks.length === 0, leaks.length ? `question reveals: ${leaks.join(', ')}` : '');

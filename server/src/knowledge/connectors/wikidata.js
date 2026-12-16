@@ -16,6 +16,18 @@ export const PROPERTIES = {
   currency: { pid: 'P38', kind: 'item' },
   locatedIn: { pid: 'P17', kind: 'item' },
   redListStatus: { pid: 'P141', kind: 'item' },
+  winner: { pid: 'P1346', kind: 'item' },
+  hostCity: { pid: 'P276', kind: 'item' },
+  sport: { pid: 'P641', kind: 'item' },
+  developer: { pid: 'P178', kind: 'item' },
+  author: { pid: 'P50', kind: 'item' },
+  director: { pid: 'P57', kind: 'item' },
+  headquarters: { pid: 'P159', kind: 'item' },
+  highestPoint: { pid: 'P610', kind: 'item' },
+  continent: { pid: 'P30', kind: 'item' },
+  partOfConflict: { pid: 'P361', kind: 'item' },
+  symbol: { pid: 'P246', kind: 'text' }, // literal string, e.g. "Fe"
+  meaning: { kind: 'description' }, // the item's English Wikidata description
 };
 
 // Best-rank statements only (preferred, else normal), excluding ones with an end time.
@@ -25,12 +37,15 @@ export function buildQuery({ selector, keyProperty }, predicate) {
     kind === 'quantity'
       ? `?st psv:${pid} [ wikibase:quantityAmount ?value; wikibase:quantityUnit ?unit ].`
       : `?st ps:${pid} ?value.`;
-  return `SELECT DISTINCT ?item ?itemLabel ?key ?value ?valueLabel ?unit ?time WHERE {
-  ${selector}
-  ?item p:${pid} ?st. ?st a wikibase:BestRank.
+  const statement = kind === 'description'
+    ? '?item schema:description ?value. FILTER(lang(?value) = "en")'
+    : `?item p:${pid} ?st. ?st a wikibase:BestRank.
   ${value}
   FILTER NOT EXISTS { ?st pq:P582 ?ended }
-  OPTIONAL { ?st pq:P585 ?time }
+  OPTIONAL { ?st pq:P585 ?time }`;
+  return `SELECT DISTINCT ?item ?itemLabel ?key ?value ?valueLabel ?unit ?time WHERE {
+  ${selector}
+  ${statement}
   ${keyProperty ? `OPTIONAL { ?item wdt:${keyProperty} ?key }` : ''}
   SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
 }`;
@@ -74,10 +89,18 @@ export function extract(row, source) {
     predicate: row.predicate,
     observedAt: toDate(row.time),
   };
-  if (PROPERTIES[row.predicate]?.kind === 'item') {
+  const kind = PROPERTIES[row.predicate]?.kind;
+  // e.g. "France men's national football team" -> "France", so options read naturally.
+  const tidy = (label) => normalizeName(source.params.valueLabelStrip ? label.replace(new RegExp(source.params.valueLabelStrip, 'i'), '') : label);
+  if (kind === 'item') {
     const id = entityId(row.value);
     if (!id || unlabeled(row.valueLabel)) throw new Error('Value has no id or English label');
-    return { ...base, value: id, valueLabel: normalizeName(row.valueLabel), unit: null };
+    return { ...base, value: id, valueLabel: tidy(row.valueLabel), unit: null };
+  }
+  if (kind === 'text' || kind === 'description') {
+    const text = normalizeName(row.value);
+    if (!text || entityId(row.value)) throw new Error('Value is not text');
+    return { ...base, value: `text:${text}`, valueLabel: text, unit: null };
   }
   const q = normalizeQuantity(row.value, row.unit);
   if (PROPERTIES[row.predicate]?.km && q.unit === 'm') return { ...base, value: Number((q.value / 1000).toPrecision(12)), unit: 'km' };

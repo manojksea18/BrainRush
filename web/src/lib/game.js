@@ -1,6 +1,7 @@
-import { ArrowUpDown, Atom, Brain, CheckCircle2, Eye, Globe2, Landmark, ListOrdered, ListChecks, Mountain, Orbit, PawPrint, Ruler, Sigma, Target, Trophy, Lightbulb } from "lucide-react";
+import { ArrowUpDown, Atom, Brain, BrainCircuit, CheckCircle2, Cpu, Eye, Globe2, HeartPulse, Landmark, ListOrdered, ListChecks, Medal, Mountain, Orbit, PawPrint, Ruler, Scale, Shuffle, Sigma, Target, Trophy, Lightbulb, Users } from "lucide-react";
 
 export const MODE_META = {
+  MIXED: { icon: Shuffle, blurb: "Every format, every field: football to psychology in ten questions.", accent: "from-yellow-400 to-rose-500" },
   HIGHER_LOWER: { icon: ArrowUpDown, blurb: "Two contenders, one number. Pick the bigger (or smaller).", accent: "from-sky-500 to-blue-600" },
   MULTIPLE_CHOICE: { icon: ListChecks, blurb: "Four options, one right answer.", accent: "from-violet-500 to-purple-600" },
   TRUE_FALSE: { icon: CheckCircle2, blurb: "Fact or fiction? Decide fast.", accent: "from-emerald-500 to-teal-600" },
@@ -22,6 +23,12 @@ export const CATEGORY_META = {
   "world-records": { icon: Trophy, accent: "from-orange-400 to-red-600" },
   "nature-animals": { icon: PawPrint, accent: "from-green-400 to-emerald-700" },
   space: { icon: Orbit, accent: "from-blue-500 to-indigo-800" },
+  sports: { icon: Medal, accent: "from-red-500 to-orange-500" },
+  technology: { icon: Cpu, accent: "from-slate-400 to-cyan-600" },
+  politics: { icon: Scale, accent: "from-blue-400 to-slate-600" },
+  psychology: { icon: BrainCircuit, accent: "from-pink-400 to-violet-600" },
+  health: { icon: HeartPulse, accent: "from-rose-400 to-red-600" },
+  population: { icon: Users, accent: "from-amber-300 to-yellow-600" },
 };
 
 // "Daily Brain Challenge #3", "… #2 · practice", or the mode name.
@@ -34,7 +41,10 @@ export function shareText(r, origin) {
   return `${sessionTitle(r)} 🧠\n${r.score.toLocaleString("en-US")} pts · ${r.correct}/${r.review.length}\n${squares}\n${origin}`;
 }
 
-export const UNIT_LABEL = { km2: "km²", m: "m", km: "km", d: "days", count: "people", number: "" };
+export const UNIT_LABEL = {
+  km2: "km²", m: "m", km: "km", d: "days", count: "people", number: "",
+  years: "years", pct: "%", per1000: "per 1,000 births", births: "births per woman", perkm2: "people per km²",
+};
 
 export const formatNumber = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
 

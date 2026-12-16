@@ -31,6 +31,20 @@ describe('wikidata connector', () => {
     expect(() => wikidata.extract({ ...row, key: null }, countrySource)).toThrow(/P298/);
     expect(() => wikidata.extract({ ...row, unit: 'Q42' }, countrySource)).toThrow(/Unknown unit/);
   });
+
+  it('reads text values and English descriptions, and tidies answer labels', () => {
+    const src = (params = {}) => ({ subjectType: 'x', params });
+    expect(wikidata.buildQuery({ selector: '?item wdt:P31 wd:Q1127759.' }, 'meaning')).toContain('schema:description ?value');
+    expect(wikidata.buildQuery({ selector: '?item wdt:P31 wd:Q1127759.' }, 'meaning')).not.toContain('?st');
+    const fe = wikidata.extract({ item: 'Q677', label: 'iron', predicate: 'symbol', value: 'Fe' }, src());
+    expect(fe).toMatchObject({ subjectKey: 'wd:Q677', value: 'text:Fe', valueLabel: 'Fe', unit: null });
+    expect(() => wikidata.extract({ item: 'Q677', label: 'iron', predicate: 'symbol', value: 'http://www.wikidata.org/entity/Q5' }, src())).toThrow(/not text/);
+    const cup = wikidata.extract(
+      { item: 'Q37285', label: '1998 FIFA World Cup', predicate: 'winner', value: 'http://www.wikidata.org/entity/Q47774', valueLabel: "France men's national association football team" },
+      src({ valueLabelStrip: " men's national (association )?football team$" })
+    );
+    expect(cup.valueLabel).toBe('France');
+  });
 });
 
 describe('worldbank connector', () => {
@@ -55,5 +69,17 @@ describe('worldbank connector', () => {
 
     globalThis.fetch = async () => new Response(JSON.stringify([{ message: [{ value: 'Invalid indicator' }] }]));
     await expect(worldbank.fetchRows({ indicator: 'BAD', predicate: 'population', years: 1 })).rejects.toThrow(/Invalid indicator/);
+  });
+
+  it('drops regional totals for single-source indicators and uses everyday country names', async () => {
+    globalThis.fetch = async (url) => new Response(JSON.stringify(String(url).includes('/v2/country?')
+      ? [{ page: 1, pages: 1 }, [{ id: 'KOR', region: { value: 'East Asia & Pacific' } }, { id: 'ARB', region: { value: 'Aggregates' } }]]
+      : [{ page: 1, pages: 1 }, [
+        { countryiso3code: 'KOR', country: { value: 'Korea, Rep.' }, value: 83.5, date: '2023' },
+        { countryiso3code: 'ARB', country: { value: 'Arab World' }, value: 72.1, date: '2023' },
+      ]]));
+    const rows = await worldbank.fetchRows({ indicator: 'SP.DYN.LE00.IN', predicate: 'lifeExpectancy', years: 1, countriesOnly: true });
+    expect(rows.map((r) => r.iso3)).toEqual(['KOR']);
+    expect(worldbank.extract(rows[0])).toMatchObject({ subject: 'South Korea', value: 83.5, unit: 'years' });
   });
 });

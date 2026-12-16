@@ -10,7 +10,7 @@ const questionSchema = new mongoose.Schema(
     subcategory: String,
     subjectType: { type: String, required: true },
     predicate: { type: String, required: true },
-    difficulty: { type: String, enum: ['easy', 'medium', 'hard'], required: true },
+    difficulty: { type: String, enum: ['easy', 'medium', 'hard', 'expert'], required: true },
     // Machine-readable description of what is asked; answers are re-derived from it.
     spec: { type: mongoose.Schema.Types.Mixed, required: true },
     prompt: { type: String, required: true },

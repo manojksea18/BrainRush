@@ -49,6 +49,18 @@ describe('new fact sources', () => {
     for (const { built } of mc) expect(new Set(built.options.map((o) => o.label)).size).toBe(4);
   });
 
+  it('accepts a false claim whose explanation names the other event (years in names)', () => {
+    const won = (key, cup, team) => fact(key, cup, 'world-cup', 'winner', team, { category: 'sports', lastVerifiedAt: new Date() });
+    const facts = [won('wd:Q1', '2018 FIFA World Cup', { id: 'Q47774', label: 'France' }), won('wd:Q2', '1962 FIFA World Cup', { id: 'Q83459', label: 'Brazil' })];
+    const byId = new Map(facts.map((f) => [f.factId, f]));
+    const spec = { type: 'TRUE_FALSE', mode: 'entity-claim', predicate: 'winner', factIds: ['wd:Q1|winner', 'wd:Q2|winner'] };
+    const b = buildQuestion(spec, byId);
+    expect(b).toMatchObject({ prompt: 'Brazil won the 2018 FIFA World Cup.', answer: false });
+    const { ok, checks } = checkQuestion({ type: 'TRUE_FALSE', category: 'sports', spec, ...b, factIds: spec.factIds }, byId);
+    expect(checks.filter((c) => !c.ok)).toEqual([]);
+    expect(ok).toBe(true);
+  });
+
   it('labels atomic-number estimates as plain numbers', () => {
     const iron = fact('wd:Q677', 'iron', 'element', 'atomicNumber', 26, { unit: 'count' });
     const b = buildQuestion({ type: 'ESTIMATION', mode: 'value', predicate: 'atomicNumber', factIds: [iron.factId] }, new Map([[iron.factId, iron]]));
@@ -75,9 +87,15 @@ describe('computed puzzles', () => {
     const find = (category, type, pred) => {
       for (let seed = 1; seed < 500; seed++) { const b = buildPuzzle({ mode: 'puzzle', type, category, seed }); if (pred(b)) return b; }
     };
-    const product = find('mathematics', 'ESTIMATION', () => true);
-    const [a, b] = product.prompt.match(/\d+/g).map(Number);
-    expect(product.answer).toBe(a * b);
+    const handshakes = find('mathematics', 'ESTIMATION', (p) => p.kind === 'handshakes');
+    const [n] = handshakes.prompt.match(/\d+/g).map(Number);
+    expect(handshakes.answer).toBe((n * (n - 1)) / 2);
+    const dice = find('mathematics', 'MULTIPLE_CHOICE', (p) => p.kind === 'dice' && /add up to 4\?/.test(p.prompt));
+    expect(dice.options.find((o) => o.id === dice.answer).label).toBe('3'); // 1+3, 2+2, 3+1
+    const drills = /^(arithmetic|mental-math|product|closest|order-of-operations|compare)$/;
+    for (let seed = 1; seed < 200; seed++) {
+      for (const type of QUESTION_TYPES) for (const category of ['mathematics', 'estimation']) expect(buildPuzzle({ mode: 'puzzle', type, category, seed }).kind).not.toMatch(drills);
+    }
     const seq = find('logical-iq', 'ESTIMATION', (p) => p.kind === 'sequence' && /Each number is \d+ more/.test(p.explanation));
     const terms = seq.prompt.match(/\d+/g).map(Number);
     expect(seq.answer).toBe(2 * terms.at(-1) - terms.at(-2));

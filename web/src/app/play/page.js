@@ -26,7 +26,7 @@ const Chip = ({ active, disabled, onClick, children }) => (
 export default function PlayPage() {
   const router = useRouter();
   const [meta, setMeta] = useState(null);
-  const [mode, setMode] = useState("HIGHER_LOWER");
+  const [mode, setMode] = useState("MIXED");
   const [category, setCategory] = useState(null);
   const [difficulty, setDifficulty] = useState(null);
   const [error, setError] = useState("");
@@ -43,6 +43,8 @@ export default function PlayPage() {
   // How many approved questions match each choice, so empty options can be disabled.
   const count = useMemo(() => (filter) =>
     (meta?.pool ?? []).filter((p) => Object.entries(filter).every(([k, v]) => !v || p[k] === v)).reduce((n, p) => n + p.count, 0), [meta]);
+
+  const type = mode === "MIXED" ? undefined : mode;
 
   async function start(chosen = mode) {
     setStarting(true);
@@ -73,7 +75,7 @@ export default function PlayPage() {
             <section aria-label="Game mode" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {meta.modes.map((m, i) => {
                 const { icon: Icon, blurb, accent } = MODE_META[m.id];
-                const n = count({ type: m.id });
+                const n = count({ type: m.id === "MIXED" ? undefined : m.id });
                 return (
                   <motion.button
                     key={m.id} type="button" onClick={() => setMode(m.id)} disabled={!n} aria-pressed={mode === m.id}
@@ -86,7 +88,7 @@ export default function PlayPage() {
                     <span className={cn("grid size-10 place-items-center rounded-xl bg-gradient-to-br text-white", accent)}><Icon className="size-5" aria-hidden /></span>
                     <span className="font-semibold">{m.name}</span>
                     <span className="text-sm text-muted-foreground">{blurb}</span>
-                    <span className="text-xs text-muted-foreground">{n} questions · {m.timeLimitSec}s each</span>
+                    <span className="text-xs text-muted-foreground">{n} questions · {m.timeLimitSec ? `${m.timeLimitSec}s each` : "timer per format"}</span>
                   </motion.button>
                 );
               })}
@@ -97,7 +99,7 @@ export default function PlayPage() {
               <div className="flex flex-wrap gap-2">
                 <Chip active={!category} onClick={() => setCategory(null)}>All</Chip>
                 {meta.categories.map((c) => (
-                  <Chip key={c.slug} active={category === c.slug} disabled={!count({ type: mode, category: c.slug })} onClick={() => setCategory(c.slug)}>{c.name}</Chip>
+                  <Chip key={c.slug} active={category === c.slug} disabled={!count({ type, category: c.slug })} onClick={() => setCategory(c.slug)}>{c.name}</Chip>
                 ))}
               </div>
             </section>
@@ -107,7 +109,7 @@ export default function PlayPage() {
               <div className="flex flex-wrap gap-2">
                 <Chip active={!difficulty} onClick={() => setDifficulty(null)}>Mixed</Chip>
                 {meta.difficulties.map((d) => (
-                  <Chip key={d} active={difficulty === d} disabled={!count({ type: mode, category, difficulty: d })} onClick={() => setDifficulty(d)}>
+                  <Chip key={d} active={difficulty === d} disabled={!count({ type, category, difficulty: d })} onClick={() => setDifficulty(d)}>
                     <span className="capitalize">{d}</span>
                   </Chip>
                 ))}
@@ -119,7 +121,7 @@ export default function PlayPage() {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {meta && (
           <div className="flex flex-wrap items-stretch gap-4">
-            <Button size="lg" className="self-center px-8" onClick={() => start()} disabled={starting || !count({ type: mode, category, difficulty })}>
+            <Button size="lg" className="self-center px-8" onClick={() => start()} disabled={starting || !count({ type, category, difficulty })}>
               {starting ? "Starting…" : "▶ Start game"}
             </Button>
             <div className="neon-box-accent flex flex-1 items-center gap-4 bg-card p-4">

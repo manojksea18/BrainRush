@@ -151,7 +151,101 @@ export const SOURCE_DEFINITIONS = [
     subjectType: 'solar-body',
     frequencyHours: 720,
     // Subquery first: millions of asteroids orbit the Sun, only the well-known ones are wanted.
-    params: { selector: '{ SELECT ?item WHERE { ?item wdt:P397 wd:Q525; wikibase:sitelinks ?links. FILTER(?links >= 60) FILTER NOT EXISTS { ?item wdt:P31/wdt:P279* wd:Q40218 } FILTER NOT EXISTS { ?item wdt:P31 wd:Q1974542 } } }', predicates: ['orbitalPeriod'] }, // no spacecraft (Q40218) or hypothetical planets (Q1974542)
+    // Inner query narrows to ~40 items before the class filters, and runFirst stops the planner scanning every
+    // orbital period (asteroids included) first; without both it hit Wikidata's 60 s timeout.
+    params: { selector: '{ SELECT ?item WHERE { { SELECT ?item WHERE { ?item wdt:P397 wd:Q525; wikibase:sitelinks ?links. FILTER(?links >= 60) } } FILTER NOT EXISTS { ?item wdt:P31/wdt:P279* wd:Q40218 } FILTER NOT EXISTS { ?item wdt:P31 wd:Q1974542 } } } hint:Prior hint:runFirst true.', predicates: ['orbitalPeriod'] }, // no spacecraft (Q40218) or hypothetical planets (Q1974542)
+  },
+  // ---- Sports ----
+  {
+    ...wikidata,
+    sourceId: 'wikidata-world-cup-winners',
+    name: 'Wikidata: FIFA World Cup winners',
+    category: 'sports', subcategory: 'football', subjectType: 'world-cup', frequencyHours: 720,
+    params: { selector: '?item wdt:P3450 wd:Q19317.', predicates: ['winner'], valueLabelStrip: " men's national (association )?football team$" },
+  },
+  {
+    ...wikidata,
+    sourceId: 'wikidata-olympic-hosts',
+    name: 'Wikidata: host cities of the Olympic Games',
+    category: 'sports', subcategory: 'olympics', subjectType: 'olympics', frequencyHours: 720,
+    // Games that took place (have a participant count), located in a city (not a stadium).
+    params: { selector: '?item wdt:P3450 ?g. VALUES ?g { wd:Q159821 wd:Q82414 } ?item wdt:P1132 []. ?value wdt:P31/wdt:P279* wd:Q515.', predicates: ['hostCity'] },
+  },
+  {
+    ...wikidata,
+    sourceId: 'wikidata-famous-athletes',
+    name: 'Wikidata: famous athletes and their sport',
+    category: 'sports', subcategory: 'athletes', subjectType: 'athlete', frequencyHours: 720,
+    // Footballers, cricketers, basketball, tennis, athletics, baseball, F1, chess, boxing, swimming. runFirst keeps it under the timeout.
+    params: { selector: '{ SELECT ?item WHERE { ?item wdt:P106 ?o. VALUES ?o { wd:Q937857 wd:Q12299841 wd:Q3665646 wd:Q10833314 wd:Q11513337 wd:Q10871364 wd:Q10841764 wd:Q10873124 wd:Q11338576 wd:Q10843402 } ?item wikibase:sitelinks ?l. FILTER(?l >= 90) } } hint:Prior hint:runFirst true.', predicates: ['sport'] },
+  },
+  // ---- Technology ----
+  {
+    ...wikidata,
+    sourceId: 'wikidata-software-developers',
+    name: 'Wikidata: well-known operating systems, languages, browsers and consoles',
+    category: 'technology', subcategory: 'software', subjectType: 'software', frequencyHours: 720,
+    params: { selector: '?item wdt:P31 ?c. VALUES ?c { wd:Q6368 wd:Q9143 wd:Q8076 wd:Q3220391 wd:Q9135 } ?item wikibase:sitelinks ?l. FILTER(?l >= 40) ?value wikibase:sitelinks ?vl. FILTER(?vl >= 40)', predicates: ['developer'] },
+  },
+  // ---- History ----
+  {
+    ...wikidata,
+    sourceId: 'wikidata-famous-battles',
+    name: 'Wikidata: famous battles and the wars they belong to',
+    category: 'history-culture', subcategory: 'battles', subjectType: 'battle', frequencyHours: 720,
+    params: { selector: '?item wdt:P31 wd:Q178561; wikibase:sitelinks ?l. FILTER(?l >= 60) ?value wdt:P31/wdt:P279* wd:Q198.', predicates: ['partOfConflict'] },
+  },
+  // ---- General knowledge ----
+  {
+    ...wikidata,
+    sourceId: 'wikidata-famous-books',
+    name: 'Wikidata: famous books and their authors',
+    category: 'general-knowledge', subcategory: 'books', subjectType: 'book', frequencyHours: 720,
+    // Since 1600, to skip religious and traditional texts whose authorship is disputed.
+    params: { selector: '{ SELECT ?item WHERE { ?item wdt:P31 wd:Q7725634; wikibase:sitelinks ?l. FILTER(?l >= 70) ?item wdt:P577 ?d. FILTER(YEAR(?d) >= 1600) } } hint:Prior hint:runFirst true.', predicates: ['author'] },
+  },
+  {
+    ...wikidata,
+    sourceId: 'wikidata-famous-films',
+    name: 'Wikidata: famous films and their directors',
+    category: 'general-knowledge', subcategory: 'cinema', subjectType: 'film', frequencyHours: 720,
+    params: { selector: '{ SELECT ?item WHERE { ?item wdt:P31 wd:Q11424; wikibase:sitelinks ?l. FILTER(?l >= 90) } } hint:Prior hint:runFirst true.', predicates: ['director'] },
+  },
+  // ---- Politics and international organisations ----
+  {
+    ...wikidata,
+    sourceId: 'wikidata-international-organizations',
+    name: 'Wikidata: international organisations and their headquarters city',
+    category: 'politics', subcategory: 'international-organizations', subjectType: 'organization', frequencyHours: 720,
+    params: { selector: '?item wdt:P31/wdt:P279* wd:Q484652; wikibase:sitelinks ?l. FILTER(?l >= 60) ?value wdt:P31/wdt:P279* wd:Q515.', predicates: ['headquarters'] },
+  },
+  // ---- Geography ----
+  {
+    ...wikidata,
+    sourceId: 'wikidata-country-highest-points',
+    name: 'Wikidata: highest point and continent of sovereign states',
+    category: 'world-geography', subcategory: 'countries', subjectType: 'country', frequencyHours: 720,
+    params: {
+      selector: '?item wdt:P31 wd:Q3624078. FILTER NOT EXISTS { ?item wdt:P576 ?dissolved }',
+      keyProperty: 'P298', keyPrefix: 'country',
+      predicates: ['highestPoint', 'continent'],
+    },
+  },
+  // ---- Science ----
+  {
+    ...wikidata,
+    sourceId: 'wikidata-element-symbols',
+    name: 'Wikidata: chemical element symbols',
+    category: 'science-technology', subcategory: 'chemistry', subjectType: 'element', frequencyHours: 720,
+    params: { selector: '?item wdt:P31 wd:Q11344; wdt:P1086 ?z. FILTER(?z <= 118)', predicates: ['symbol'] },
+  },
+  // ---- Psychology ----
+  {
+    ...wikidata,
+    sourceId: 'wikidata-cognitive-biases',
+    name: 'Wikidata: cognitive biases and what they mean',
+    category: 'psychology', subcategory: 'cognitive-biases', subjectType: 'cognitive-bias', frequencyHours: 720,
+    params: { selector: '?item wdt:P31 wd:Q1127759; wikibase:sitelinks ?l. FILTER(?l >= 15)', predicates: ['meaning'] },
   },
   {
     ...worldBank,
@@ -167,6 +261,22 @@ export const SOURCE_DEFINITIONS = [
     url: 'https://data.worldbank.org/indicator/AG.SRF.TOTL.K2',
     params: { indicator: 'AG.SRF.TOTL.K2', predicate: 'area', years: 3 },
   },
+  // Single official source per indicator, so countriesOnly drops regional totals.
+  ...[
+    ['SP.DYN.LE00.IN', 'lifeExpectancy', 'health', 'Life expectancy at birth, total (years)'],
+    ['SP.DYN.IMRT.IN', 'infantMortality', 'health', 'Mortality rate, infant (per 1,000 live births)'],
+    ['SP.DYN.TFRT.IN', 'fertilityRate', 'population', 'Fertility rate, total (births per woman)'],
+    ['SP.URB.TOTL.IN.ZS', 'urbanShare', 'population', 'Urban population (% of total population)'],
+    ['EN.POP.DNST', 'populationDensity', 'population', 'Population density (people per sq. km of land area)'],
+    ['SG.GEN.PARL.ZS', 'womenInParliament', 'politics', 'Proportion of seats held by women in national parliaments (%)'],
+  ].map(([indicator, predicate, category, title]) => ({
+    ...worldBank,
+    sourceId: `worldbank-${predicate}`,
+    name: `World Bank: ${title} (${indicator})`,
+    url: `https://data.worldbank.org/indicator/${indicator}`,
+    category,
+    params: { indicator, predicate, years: 6, countriesOnly: true },
+  })),
 ];
 
 const ADMIN_FIELDS = ['active', 'frequencyHours'];

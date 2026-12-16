@@ -5,8 +5,11 @@ import { createHash } from 'node:crypto';
 
 export class QuestionError extends Error {}
 
-const num = (v) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
-const SUFFIX = { km2: ' km²', m: ' m', km: ' km', d: ' days' };
+const num = (v) => v.toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) < 1 ? 3 : 2 }); // 0.138, not 0.14
+const SUFFIX = {
+  km2: ' km²', m: ' m', km: ' km', d: ' days', years: ' years', pct: '%',
+  per1000: ' per thousand live births', births: ' births per woman', perkm2: ' people per km²',
+};
 export const formatValue = (v, unit) => `${num(v)}${SUFFIX[unit] ?? ''}`;
 export const yearOf = (f) => (f.validFrom ? new Date(f.validFrom).getUTCFullYear() : null);
 
@@ -19,6 +22,23 @@ const sized = (noun) => ({
   rank: (s, l, y) => `Rank these from ${s} to ${l} ${noun}${y ? ` (${y})` : ''}.`,
   claim: (a, c, b, y) => `${a} ${y ? 'had' : 'has'} a ${c} ${noun} than ${b}${y ? ` in ${y}` : ''}.`,
 });
+
+// World Bank indicators: yearly, so always asked about one year. Its list includes territories
+// (Bermuda, Greenland), so the wording never calls them all countries.
+const indicator = (noun, { ask, state, margin = 0.08 }) => ({
+  kind: 'number', margin, timeSeries: true,
+  comparative: { max: 'higher', min: 'lower' },
+  superlative: { max: 'highest', min: 'lowest' },
+  hl: (c, y) => `Which had the ${c} ${noun} in ${y}?`,
+  mc: (s, y) => `Which of these had the ${s} ${noun} in ${y}?`,
+  rank: (s, l, y) => `Rank these from ${s} to ${l} ${noun} (${y}).`,
+  claim: (a, c, b, y) => `${a} had a ${c} ${noun} than ${b} in ${y}.`,
+  ask, state,
+});
+
+// Fact -> answer questions. level: difficulty of the multiple-choice version (true/false is a step easier).
+const EASIER = { expert: 'hard', hard: 'medium', medium: 'easy', easy: 'easy' };
+const entity = (level, ask, assert, state, extra = {}) => ({ kind: 'entity', level, ask, assert, state, ...extra });
 
 export const PREDICATES = {
   area: {
@@ -110,6 +130,84 @@ export const PREDICATES = {
     assert: (o, s) => `The ${s} is listed as "${o}" on the IUCN Red List.`,
     state: (f) => `The ${f.subject} is listed as "${f.object}" on the IUCN Red List`,
   },
+  winner: entity('medium',
+    (s) => `Football fans, think back: who lifted the trophy at the ${s}?`,
+    (o, s) => `${o} won the ${s}.`,
+    (f) => `${f.object} won the ${f.subject}`),
+  hostCity: entity('medium',
+    (s) => `The Olympic flame was lit for the ${s}. Which city was the host?`,
+    (o, s) => `${o} hosted the ${s}.`,
+    (f) => `${f.object} hosted the ${f.subject}`),
+  sport: entity('easy',
+    (s) => `${s} became a household name in which sport?`,
+    (o, s) => `${s} made their name in ${o}.`,
+    (f) => `${f.subject} is famous for ${f.object}`),
+  developer: entity('medium',
+    (s) => `Who is behind ${s}? Pick the developer.`,
+    (o, s) => `${s} was developed by ${o}.`,
+    (f) => `${f.subject} was developed by ${f.object}`),
+  author: entity('medium',
+    (s) => `Bookworm check: who wrote "${s}"?`,
+    (o, s) => `"${s}" was written by ${o}.`,
+    (f) => `"${f.subject}" was written by ${f.object}`),
+  director: entity('medium',
+    (s) => `Lights, camera, action! Who directed "${s}"?`,
+    (o, s) => `"${s}" was directed by ${o}.`,
+    (f) => `"${f.subject}" was directed by ${f.object}`),
+  headquarters: entity('hard',
+    (s) => `If you wanted to visit the headquarters of ${s}, which city would you travel to?`,
+    (o, s) => `${s} has its headquarters in ${o}.`,
+    (f) => `${f.subject} has its headquarters in ${f.object}`),
+  highestPoint: entity('hard',
+    (s) => `Climbers, this one's for you: what is the highest point in ${s}?`,
+    (o, s) => `${o} is the highest point in ${s}.`,
+    (f) => `The highest point in ${f.subject} is ${f.object}`),
+  continent: entity('easy',
+    (s) => `Spin the globe: on which continent will you find ${s}?`,
+    (o, s) => `${s} is in ${o}.`,
+    (f) => `${f.subject} is in ${f.object}`),
+  partOfConflict: entity('expert',
+    (s) => `History buffs: the ${s} was fought as part of which conflict?`,
+    (o, s) => `The ${s} was part of the ${o}.`,
+    (f) => `The ${f.subject} was part of the ${f.object}`),
+  symbol: entity('medium',
+    (s) => `On the periodic table, which symbol stands for ${s}?`,
+    (o, s) => `${o} is the chemical symbol for ${s}.`,
+    (f) => `The chemical symbol for ${f.subject} is ${f.object}`),
+  meaning: entity('medium',
+    (s) => `You've probably experienced it: what does the "${s}" describe?`,
+    (o, s) => `The "${s}" describes this: ${o}.`,
+    (f) => `The "${f.subject}" describes this: ${f.object}`),
+  lifeExpectancy: indicator('life expectancy at birth', {
+    margin: 0.03,
+    ask: (s, y) => `How long could a baby born in ${s} in ${y} expect to live, in years?`,
+    state: (f) => `Life expectancy at birth in ${f.subject} was ${formatValue(f.numericalValue, f.unit)} in ${yearOf(f)}`,
+  }),
+  infantMortality: indicator('infant mortality rate', {
+    margin: 0.1,
+    ask: (s, y) => `In ${y}, how many babies per thousand live births died before their first birthday in ${s}?`,
+    state: (f) => `The infant mortality rate in ${f.subject} was ${formatValue(f.numericalValue, f.unit)} in ${yearOf(f)}`,
+  }),
+  fertilityRate: indicator('fertility rate', {
+    margin: 0.08,
+    ask: (s, y) => `On average, how many children did a woman in ${s} have in ${y}?`,
+    state: (f) => `The fertility rate in ${f.subject} was ${formatValue(f.numericalValue, f.unit)} in ${yearOf(f)}`,
+  }),
+  urbanShare: indicator('share of people living in towns and cities', {
+    margin: 0.08,
+    ask: (s, y) => `What percentage of people in ${s} lived in towns and cities in ${y}?`,
+    state: (f) => `In ${yearOf(f)}, ${formatValue(f.numericalValue, f.unit)} of people in ${f.subject} lived in towns and cities`,
+  }),
+  populationDensity: indicator('population density', {
+    margin: 0.1,
+    ask: (s, y) => `How many people lived on each km² of land in ${s} in ${y}?`,
+    state: (f) => `${f.subject} had a population density of ${formatValue(f.numericalValue, f.unit)} in ${yearOf(f)}`,
+  }),
+  womenInParliament: indicator('share of parliament seats held by women', {
+    margin: 0.1,
+    ask: (s, y) => `What percentage of seats in the national parliament of ${s} were held by women in ${y}?`,
+    state: (f) => `In ${yearOf(f)}, women held ${formatValue(f.numericalValue, f.unit)} of seats in the national parliament of ${f.subject}`,
+  }),
 };
 
 const LETTERS = 'abcdefgh';
@@ -121,7 +219,7 @@ function difficultyFromRatio(sortedValues) {
     const [a, b] = [sortedValues[i - 1], sortedValues[i]].map(Math.abs);
     min = Math.min(min, Math.max(a, b) / Math.min(a, b));
   }
-  return min >= 2 ? 'easy' : min >= 1.3 ? 'medium' : 'hard';
+  return min >= 2 ? 'easy' : min >= 1.3 ? 'medium' : min >= 1.12 ? 'hard' : 'expert';
 }
 
 /**
@@ -154,7 +252,7 @@ export function buildQuestion(spec, facts) {
     const correct = order.findIndex((f) => f.objectId === subject.objectId);
     if (correct < 0) throw new QuestionError('Correct answer missing from options');
     out = {
-      options, answer: LETTERS[correct], difficulty: 'medium',
+      options, answer: LETTERS[correct], difficulty: p.level ?? 'medium',
       prompt: p.ask(subject.subject), explanation: `${p.state(subject)}.`,
       mention: [subject.object], noLeak: [subject.object], subjects: [subject.subject],
       promptMustInclude: [subject.subject],
@@ -165,9 +263,10 @@ export function buildQuestion(spec, facts) {
     const prompt = p.assert(claim.object, subject.subject);
     const must = [claim.object, subject.subject];
     out = {
-      options: [], answer, difficulty: 'easy', prompt,
+      options: [], answer, difficulty: p.level ? EASIER[p.level] : 'easy', prompt,
       explanation: answer ? `True. ${p.state(subject)}.` : `False. ${p.state(claim)}. ${p.state(subject)}.`,
-      mention: [subject.object], noLeak: [], subjects: [subject.subject],
+      // claim.subject too: a false claim's explanation names it, e.g. the 1962 World Cup.
+      mention: [subject.object], noLeak: [], subjects: [subject.subject, claim.subject],
       promptMustInclude: must, promptOrder: [...must].sort((a, b) => prompt.indexOf(a) - prompt.indexOf(b)),
     };
   } else if (spec.mode === 'compare' || spec.mode === 'compare-claim') {

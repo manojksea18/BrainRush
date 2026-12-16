@@ -8,7 +8,7 @@ import { MODE_META } from "@/lib/game";
 import { cn } from "@/lib/utils";
 
 const FEATURED = [
-  ["HIGHER_LOWER", "Higher or Lower"], ["MULTIPLE_CHOICE", "Multiple Choice"], ["TRUE_FALSE", "True or False"],
+  ["MIXED", "Mixed Challenge"], ["HIGHER_LOWER", "Higher or Lower"], ["MULTIPLE_CHOICE", "Multiple Choice"], ["TRUE_FALSE", "True or False"],
   ["RANKING", "Ranking"], ["ESTIMATION", "Closest Wins"],
 ];
 
@@ -27,7 +27,7 @@ export default function Home() {
 
         <section className="flex flex-col gap-4">
           <h2 className="text-sm">Game modes</h2>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURED.map(([id, name]) => {
               const { icon: Icon, blurb, accent } = MODE_META[id];
               return (

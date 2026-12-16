@@ -100,7 +100,7 @@ export function Results() {
 
         <section className="flex flex-col gap-3">
           <h2 className="text-xs">By difficulty</h2>
-          {["easy", "medium", "hard"].filter((d) => r.byDifficulty[d]).map((d) => {
+          {["easy", "medium", "hard", "expert"].filter((d) => r.byDifficulty[d]).map((d) => {
             const b = r.byDifficulty[d];
             return (
               <div key={d} className="flex items-center gap-3 text-sm">

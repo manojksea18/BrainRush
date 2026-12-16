@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "setup": "npm --prefix server install && npm --prefix web install",
-    "dev": "npm --prefix server run dev & npm --prefix web run dev & wait",
+    "dev": "node dev.js",
     "worker": "npm --prefix server run worker:dev",
     "pipeline": "npm --prefix server run pipeline",
     "generate": "npm --prefix server run generate",

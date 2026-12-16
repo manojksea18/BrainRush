@@ -13,6 +13,15 @@ export const POLICIES = {
   currency: { kind: 'entity', unit: null },
   locatedIn: { kind: 'entity', unit: null },
   redListStatus: { kind: 'entity', unit: null },
+  ...Object.fromEntries(['winner', 'hostCity', 'sport', 'developer', 'author', 'director', 'headquarters',
+    'highestPoint', 'continent', 'partOfConflict', 'symbol', 'meaning'].map((p) => [p, { kind: 'entity', unit: null }])),
+  // World Bank yearly indicators: one official source, compared only within a year.
+  lifeExpectancy: { kind: 'number', unit: 'years', tolerance: 0.01, timeSeries: true, maxAgeYears: 6, positive: true },
+  infantMortality: { kind: 'number', unit: 'per1000', tolerance: 0.02, timeSeries: true, maxAgeYears: 6, positive: true },
+  fertilityRate: { kind: 'number', unit: 'births', tolerance: 0.02, timeSeries: true, maxAgeYears: 6, positive: true },
+  urbanShare: { kind: 'number', unit: 'pct', tolerance: 0.01, timeSeries: true, maxAgeYears: 6, positive: true },
+  populationDensity: { kind: 'number', unit: 'perkm2', tolerance: 0.02, timeSeries: true, maxAgeYears: 6, positive: true },
+  womenInParliament: { kind: 'number', unit: 'pct', tolerance: 0.01, timeSeries: true, maxAgeYears: 4, positive: true },
 };
 
 const RANK = { official: 3, high: 2, medium: 1, low: 0 };

@@ -5,7 +5,7 @@ const gameSessionSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
     guestId: { type: String, index: true },
-    mode: { type: String, enum: [...QUESTION_TYPES, 'DAILY', 'UNLIMITED'], required: true },
+    mode: { type: String, enum: [...QUESTION_TYPES, 'MIXED', 'DAILY', 'UNLIMITED'], required: true },
     dailyDate: String, // set for today's ranked daily challenge
     practiceDate: String, // set when replaying a past daily from the archive: no XP, stats or ranking
     category: String,

@@ -1,6 +1,6 @@
 // Pure scoring. All inputs come from the server's own records; the client only sends its answer.
 
-const BASE = { easy: 100, medium: 150, hard: 200 };
+const BASE = { easy: 100, medium: 150, hard: 200, expert: 250 };
 
 /** How right an answer is: accuracy 0..1, and whether it counts as correct. */
 export function evaluate(question, answer) {

@@ -13,6 +13,7 @@ import { evaluate, points } from '../game/scoring.js';
 import { finishGame } from '../game/finish.js';
 import { validate } from '../middleware/validate.js';
 import { config } from '../config.js';
+import { questionMix } from '../questions/settings.js';
 
 const router = Router();
 router.use(rateLimit({ windowMs: 15 * 60_000, limit: config.NODE_ENV === 'test' ? 10_000 : 600, standardHeaders: 'draft-7', legacyHeaders: false }));
@@ -76,17 +77,53 @@ const extras = (s) => ({
   dailyNumber: dailyNumber(s.dailyDate ?? s.practiceDate), lives: livesLeft(s),
 });
 
-// Random approved questions, preferring ones this player hasn't seen in their last 300 answers.
+// shortcut: candidates are a random 2000 of the pool; raise or page if one selection outgrows that.
+const sampleOf = (match, avoid) => GeneratedQuestion.aggregate([
+  { $match: { ...match, _id: { $nin: avoid } } }, { $sample: { size: 2000 } }, { $project: { category: 1, factIds: 1 } },
+]);
+
+// factId is "<subjectKey>|<predicate>": two questions about Nepal, or one fact asked two ways, share a subject.
+const subjectsOf = (q) => (q.factIds ?? []).map((f) => f.split('|')[0]);
+
+// Categories take turns in a weighted random order (Efraimidis–Spirakis: key = u^(1/weight)), so heavier
+// categories come up more often but every game spreads across fields; no two picks share a subject.
+export function spreadPick(candidates, size, picked = [], usedSubjects = new Set(), weights = {}, rng = Math.random) {
+  const order = [...Map.groupBy(candidates, (q) => q.category)]
+    .map(([category, list]) => ({ list, weight: weights[category] ?? 1 }))
+    .filter((g) => g.weight > 0)
+    .map((g) => ({ ...g, key: rng() ** (1 / g.weight) }))
+    .sort((a, b) => b.key - a.key);
+  const fresh = (q) => !subjectsOf(q).some((s) => usedSubjects.has(s));
+  for (let progress = true; picked.length < size && progress; ) {
+    progress = false;
+    for (const { list } of order) {
+      if (picked.length >= size) break;
+      const i = list.findIndex(fresh);
+      if (i < 0) continue;
+      const [q] = list.splice(i, 1);
+      subjectsOf(q).forEach((s) => usedSubjects.add(s));
+      picked.push(q);
+      progress = true;
+    }
+  }
+  return { picked, usedSubjects };
+}
+
+// Unanswered questions first; subjects from the player's recent answers wait a while before coming back.
 async function pickQuestions(who, match, size, exclude = []) {
-  const recent = await QuestionAttempt.find(who, { questionId: 1 }).sort({ createdAt: -1 }).limit(300).lean();
-  const avoid = [...exclude, ...recent.map((a) => a.questionId)];
-  let picked = await GeneratedQuestion.aggregate([{ $match: { ...match, _id: { $nin: avoid } } }, { $sample: { size } }, { $project: { _id: 1 } }]);
+  const [seen, recent, weights] = await Promise.all([
+    who ? QuestionAttempt.distinct('questionId', who) : [],
+    who ? QuestionAttempt.find(who, { questionId: 1 }).sort({ createdAt: -1 }).limit(50).lean() : [],
+    questionMix(),
+  ]);
+  const recentQuestions = await GeneratedQuestion.find({ _id: { $in: recent.map((a) => a.questionId) } }, { factIds: 1 }).lean();
+  const { picked, usedSubjects } = spreadPick(await sampleOf(match, [...exclude, ...seen]), size, [], new Set(recentQuestions.flatMap(subjectsOf)), weights);
   if (picked.length < size) {
-    const more = await GeneratedQuestion.aggregate([
-      { $match: { ...match, _id: { $nin: [...exclude, ...picked.map((p) => p._id)] } } },
-      { $sample: { size: size - picked.length } }, { $project: { _id: 1 } },
-    ]);
-    picked = picked.concat(more);
+    // Pool exhausted for this player: repeat older questions rather than end the game short,
+    // and as a last resort allow a shared fact (tiny categories have few distinct facts).
+    const rest = await sampleOf(match, [...exclude, ...picked.map((p) => p._id)]);
+    spreadPick(rest, size, picked, usedSubjects, weights);
+    picked.push(...rest.filter((q) => !picked.includes(q)).slice(0, size - picked.length));
   }
   return picked.map((p) => p._id);
 }
@@ -102,7 +139,7 @@ router.get('/modes', async (_req, res) => {
     poolCache = { at: Date.now(), data: rows.map(({ _id, n }) => ({ ..._id, count: n })) };
   }
   res.json({
-    modes: Object.entries(MODES).map(([id, m]) => ({ id, ...m })),
+    modes: [{ id: 'MIXED', name: SESSION_MODES.MIXED.name, timeLimitSec: null }, ...Object.entries(MODES).map(([id, m]) => ({ id, ...m }))],
     categories: CATEGORIES,
     difficulties: DIFFICULTIES,
     pool: poolCache.data,
@@ -111,7 +148,7 @@ router.get('/modes', async (_req, res) => {
 });
 
 const startSchema = z.object({
-  mode: z.enum([...QUESTION_TYPES, 'UNLIMITED']),
+  mode: z.enum([...QUESTION_TYPES, 'MIXED', 'UNLIMITED']),
   category: z.string().refine((c) => CATEGORY_SLUGS.has(c), 'Unknown category').optional(),
   difficulty: z.enum(DIFFICULTIES).optional(),
 });
@@ -119,8 +156,8 @@ const startSchema = z.object({
 router.post('/', validate(startSchema), async (req, res) => {
   const who = owner(req, res, { create: true });
   const { mode, category, difficulty } = req.body;
-  // Unlimited mixes every question type.
-  const match = { status: 'APPROVED', ...(mode !== 'UNLIMITED' && { type: mode }), ...(category && { category }), ...(difficulty && { difficulty }) };
+  // Mixed and Unlimited use every question type.
+  const match = { status: 'APPROVED', ...(MODES[mode] && { type: mode }), ...(category && { category }), ...(difficulty && { difficulty }) };
   const picked = await pickQuestions(who, match, QUESTIONS_PER_GAME);
   if (picked.length < 3) return res.status(409).json({ error: 'Not enough questions for this selection yet. Try another category or difficulty.' });
 
@@ -133,8 +170,11 @@ async function dailyChallenge(date) {
   const existing = await DailyChallenge.findOne({ date }).lean();
   if (existing) return existing;
   const picks = [];
+  const [weights, used] = [await questionMix(), new Set()];
   for (const type of Object.keys(MODES)) {
-    picks.push(...(await GeneratedQuestion.aggregate([{ $match: { status: 'APPROVED', type } }, { $sample: { size: 2 } }, { $project: { _id: 1 } }])));
+    const pool = await sampleOf({ status: 'APPROVED', type }, []);
+    const got = spreadPick(pool, 2, [], used, weights).picked;
+    picks.push(...got, ...pool.filter((q) => !got.includes(q)).slice(0, 2 - got.length)); // tiny pools: allow a shared subject
   }
   if (picks.length < 3) return null;
   // Upsert so two first requests at once agree on one set.

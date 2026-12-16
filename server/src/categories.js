@@ -3,7 +3,7 @@ export const CATEGORIES = [
   { slug: 'nepal', name: 'Nepal Knowledge' },
   { slug: 'world-geography', name: 'World Geography' },
   { slug: 'general-knowledge', name: 'General Knowledge' },
-  { slug: 'science-technology', name: 'Science and Technology' },
+  { slug: 'science-technology', name: 'Science' }, // slug kept from when it also held technology
   { slug: 'history-culture', name: 'History and Culture' },
   { slug: 'mathematics', name: 'Mathematics' },
   { slug: 'logical-iq', name: 'Logical IQ' },
@@ -12,5 +12,11 @@ export const CATEGORIES = [
   { slug: 'world-records', name: 'World Records' },
   { slug: 'nature-animals', name: 'Nature and Animals' },
   { slug: 'space', name: 'Space and Astronomy' },
+  { slug: 'sports', name: 'Sports and Games' },
+  { slug: 'technology', name: 'Technology' },
+  { slug: 'politics', name: 'Politics and Government' },
+  { slug: 'psychology', name: 'Psychology' },
+  { slug: 'health', name: 'Health and the Human Body' },
+  { slug: 'population', name: 'Population' },
 ];
 export const CATEGORY_SLUGS = new Set(CATEGORIES.map((c) => c.slug));

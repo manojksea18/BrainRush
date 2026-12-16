@@ -115,31 +115,47 @@ function pickQuantities(t, n, pool = QUANTITIES) {
   throw new QuestionError('No well-separated quantities');
 }
 
+const POLYGONS = [[5, 'pentagon'], [6, 'hexagon'], [7, 'heptagon'], [8, 'octagon'], [9, 'nonagon'], [10, 'decagon'], [12, 'dodecagon']];
+// "A total of 4 comes from 1+3, 2+2, 3+1"
+const diceWays = (total) => {
+  const pairs = [];
+  for (let a = 1; a <= 6; a++) if (total - a >= 1 && total - a <= 6) pairs.push(`${a}+${total - a}`);
+  return `A total of ${total} comes from ${pairs.join(', ')}`;
+};
+
 // ---------- generators: category -> type -> (t) => puzzle ----------
 
 const GENERATORS = {
   mathematics: {
+    // Everyday maths and curiosities, not drills: discounts, polygons, dice and handshakes.
     MULTIPLE_CHOICE(t) {
-      if (t.int(0, 1)) {
-        const p = t.one([5, 10, 15, 20, 25, 30, 40, 75]), base = 20 * t.int(2, 30), v = (p * base) / 100;
-        return { kind: 'percent', prompt: `What is ${p}% of ${base}?`, choices: withDistractors(t, v, [v + 10, v - 5, v * 2, v + p, Math.round(v / 2), v + 1]), correct: v, explanation: `${p}% of ${base} = ${base} × ${p} / 100 = ${v}.`, difficulty: 'medium' };
+      const pick = t.int(0, 2);
+      if (pick === 0) {
+        const price = 20 * t.int(2, 25), p = t.one([10, 15, 20, 25, 30, 40, 50]), off = (price * p) / 100, v = price - off;
+        return { kind: 'discount', prompt: `A jacket costs $${price}. The shop takes ${p}% off. What do you pay?`, choices: withDistractors(t, v, [price - p, off, v - 10, v + 10, price - 2 * p, v + p]), correct: v, explanation: `${p}% of $${price} is $${off}, so you pay $${price} − $${off} = $${v}.`, difficulty: 'easy' };
       }
-      const a = t.int(12, 99), b = t.int(3, 19), v = a * b;
-      return { kind: 'arithmetic', prompt: `What is ${a} × ${b}?`, choices: withDistractors(t, v, [v + b, v - b, v + 10, v - 10, v + 1, v + a]), correct: v, explanation: `${a} × ${b} = ${fmt(v)}.`, difficulty: a * b > 600 ? 'medium' : 'easy' };
+      if (pick === 1) {
+        const [n, name] = t.one(POLYGONS), v = (n - 2) * 180;
+        return { kind: 'polygon-angles', prompt: `Draw any ${name}. What do its inside angles add up to?`, choices: withDistractors(t, v, [n * 180, (n - 1) * 180, (n - 3) * 180, n * 90, v + 90]).map((x) => `${x}°`), correct: `${v}°`, explanation: `A ${name} has ${n} sides and splits into ${n - 2} triangles of 180° each: ${n - 2} × 180° = ${v}°.`, difficulty: n > 6 ? 'hard' : 'medium' };
+      }
+      const total = t.int(2, 12), ways = 6 - Math.abs(total - 7);
+      return { kind: 'dice', prompt: `You roll two ordinary dice. In how many of the 36 possible outcomes do they add up to ${total}?`, choices: withDistractors(t, ways, [1, 2, 3, 4, 5, 6, 7, 8].filter((x) => x !== ways)), correct: ways, explanation: `${diceWays(total)}: ${ways} of the 36 outcomes.`, difficulty: total === 7 ? 'easy' : 'medium' };
     },
     TRUE_FALSE(t) {
-      const a = t.int(2, 20), b = t.int(2, 12), c = t.int(2, 12), right = a + b * c, wrong = (a + b) * c;
-      const answer = t.int(0, 1) === 1;
-      return { kind: 'order-of-operations', prompt: `${a} + ${b} × ${c} = ${answer ? right : wrong}.`, answer, explanation: `Multiplication comes first: ${b} × ${c} = ${b * c}, then ${a} + ${b * c} = ${right}.`, difficulty: 'easy' };
+      if (t.int(0, 1)) {
+        const n = t.int(2, 6), right = 2 ** n, wrong = 2 * n, answer = t.int(0, 1) === 1;
+        return { kind: 'coins', prompt: `Flip ${n} fair coins. The chance that all of them land heads is 1 in ${answer ? right : wrong}.`, answer, explanation: `Each coin halves the chance: 2 multiplied by itself ${n} times is ${right}, so it's 1 in ${right}.`, difficulty: n > 3 ? 'medium' : 'easy' };
+      }
+      const [n, name] = t.one(POLYGONS), right = (n * (n - 3)) / 2, wrong = (n * (n - 1)) / 2, answer = t.int(0, 1) === 1;
+      return { kind: 'diagonals', prompt: `A ${name} has exactly ${answer ? right : wrong} diagonals.`, answer, explanation: `Each of the ${n} corners connects to ${n - 3} non-neighbouring corners, and each diagonal is counted twice: ${n} × ${n - 3} ÷ 2 = ${right}.`, difficulty: 'hard' };
     },
     HIGHER_LOWER(t) {
       for (;;) {
-        const x = t.int(11, 40), y = t.int(11, 40), z = t.int(11, 40);
-        const [l, r] = [x * x, y * z];
-        if (Math.abs(l - r) < 3) continue;
-        const want = t.int(0, 1) ? 'larger' : 'smaller';
-        const correct = (want === 'larger') === (l > r) ? `${x}²` : `${y} × ${z}`;
-        return { kind: 'compare', prompt: `Which is ${want}?`, choices: t.shuffle([`${x}²`, `${y} × ${z}`]), correct, explanation: `${x}² = ${l} and ${y} × ${z} = ${r}.`, difficulty: Math.abs(l - r) < 40 ? 'hard' : 'medium' };
+        const a = t.int(2, 12), b = t.int(2, 12), [wa, wb] = [a, b].map((x) => 6 - Math.abs(x - 7));
+        if (wa === wb) continue;
+        const want = t.int(0, 1) ? 'more' : 'less';
+        const correct = (want === 'more') === (wa > wb) ? `A total of ${a}` : `A total of ${b}`;
+        return { kind: 'dice-odds', prompt: `Rolling two dice, which is ${want} likely?`, choices: t.shuffle([`A total of ${a}`, `A total of ${b}`]), correct, explanation: `${diceWays(a)}. ${diceWays(b)}.`, difficulty: Math.abs(wa - wb) === 1 ? 'hard' : 'medium' };
       }
     },
     RANKING(t) {
@@ -150,12 +166,16 @@ const GENERATORS = {
         if (new Set(labels).size < 4 || new Set(vals.map((v) => v.toFixed(6))).size < 4) continue;
         const asc = t.int(0, 1) === 1;
         const order = labels.map((l, i) => [l, vals[i]]).sort((a, b) => (asc ? a[1] - b[1] : b[1] - a[1])).map((p) => p[0]);
-        return { kind: 'fractions', prompt: `Rank these fractions from ${asc ? 'smallest to largest' : 'largest to smallest'}.`, choices: t.shuffle(labels), order, explanation: `In order: ${order.join(', ')}.`, difficulty: 'hard' };
+        return { kind: 'fractions', prompt: `Four friends each ate one of these fractions of a pizza. Rank them from ${asc ? 'smallest to largest' : 'largest to smallest'} share.`, choices: t.shuffle(labels), order, explanation: `In order: ${order.join(', ')}.`, difficulty: 'hard' };
       }
     },
     ESTIMATION(t) {
-      const a = t.int(11, 49), b = t.int(11, 49);
-      return { kind: 'mental-math', prompt: `What is ${a} × ${b}?`, answer: a * b, unit: 'number', explanation: `${a} × ${b} = ${fmt(a * b)}.`, difficulty: 'medium' };
+      if (t.int(0, 1)) {
+        const n = t.int(5, 30), v = (n * (n - 1)) / 2;
+        return { kind: 'handshakes', prompt: `${n} people meet, and everyone shakes hands with everyone else once. How many handshakes is that?`, answer: v, unit: 'number', explanation: `Each of the ${n} people shakes ${n - 1} hands, and each handshake involves two people: ${n} × ${n - 1} ÷ 2 = ${fmt(v)}.`, difficulty: 'hard' };
+      }
+      const n = t.int(5, 20), v = (n * (n - 3)) / 2;
+      return { kind: 'diagonals', prompt: `How many diagonals does a polygon with ${n} sides have?`, answer: v, unit: 'number', explanation: `Each of the ${n} corners connects to ${n - 3} non-neighbouring corners, counted twice: ${n} × ${n - 3} ÷ 2 = ${v}.`, difficulty: 'expert' };
     },
   },
 
@@ -222,9 +242,8 @@ const GENERATORS = {
 
   estimation: {
     MULTIPLE_CHOICE(t) {
-      const a = t.int(21, 98), b = t.int(21, 98), v = a * b;
-      const near = Number(v.toPrecision(2));
-      return { kind: 'closest', prompt: `Without a calculator: which is closest to ${a} × ${b}?`, choices: withDistractors(t, near, [Number((near * 10).toPrecision(2)), Number((near / 10).toPrecision(2)), Number((near * 3).toPrecision(2)), Number((near / 3).toPrecision(2))]).map(fmt), correct: fmt(near), explanation: `${a} × ${b} = ${fmt(v)}, closest to ${fmt(near)}.`, difficulty: 'easy' };
+      const [[label, v]] = pickQuantities(t, 1);
+      return { kind: 'ballpark', prompt: `Gut feeling, no calculator: roughly how big is ${label}?`, choices: withDistractors(t, v, [v * 10, Math.round(v / 10), v * 3, Math.round(v / 3), v * 2]).map(fmt), correct: fmt(v), explanation: `${label[0].toUpperCase()}${label.slice(1)} = ${fmt(v)}.`, difficulty: 'medium' };
     },
     TRUE_FALSE(t) {
       const [[la, va], [lb, vb]] = pickQuantities(t, 2, TIME_QUANTITIES);
@@ -240,11 +259,6 @@ const GENERATORS = {
       return { kind: 'quantities', prompt: 'Rank these from biggest to smallest.', choices: picked.map((q) => q[0]), order, explanation: `${[...picked].sort((a, b) => b[1] - a[1]).map(([l, v]) => `${l} = ${fmt(v)}`).join('; ')}.`, difficulty: 'hard' };
     },
     ESTIMATION(t) {
-      const pick = t.int(0, 2);
-      if (pick === 0) {
-        const a = t.int(120, 980), b = t.int(12, 99);
-        return { kind: 'product', prompt: `Estimate ${a} × ${b}.`, answer: a * b, unit: 'number', explanation: `${a} × ${b} = ${fmt(a * b)}.`, difficulty: 'hard' };
-      }
       const [unit, per, span] = t.one([['seconds', 3600, 'hours'], ['minutes', 1440, 'days'], ['hours', 168, 'weeks']]);
       const n = t.int(2, 12);
       return { kind: 'conversion', prompt: `How many ${unit} are in ${n} ${span}?`, answer: n * per, unit, explanation: `${n} × ${fmt(per)} = ${fmt(n * per)} ${unit}.`, difficulty: 'medium' };

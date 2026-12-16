@@ -12,6 +12,7 @@ import { User } from '../src/models/User.js';
 import { useInlineQueue } from '../src/jobs/inline.js';
 import { generateQuestions } from '../src/jobs/question-generation.js';
 import { createApp } from '../src/app.js';
+import { spreadPick } from '../src/routes/games.js';
 
 let stopDb, app;
 beforeAll(async () => {
@@ -117,6 +118,15 @@ describe('game sessions', () => {
     expect(res.body.result.correctAnswer).toBe(await correctFor(id, 0));
   });
 
+  it('starts a mixed game with every format allowed', async () => {
+    const res = await request.agent(app).post('/api/games').send({ mode: 'MIXED' });
+    expect(res.status).toBe(201);
+    expect(res.body.session).toMatchObject({ mode: 'MIXED', modeName: 'Mixed Challenge', total: 10 });
+    const s = await GameSession.findById(res.body.session.id).lean();
+    const types = new Set((await GeneratedQuestion.find({ _id: { $in: s.questionIds } }).lean()).map((q) => q.type));
+    expect(types.size).toBeGreaterThan(1);
+  });
+
   it('explains when a selection has no questions', async () => {
     const res = await request.agent(app).post('/api/games').send({ mode: 'HIGHER_LOWER', category: 'space' });
     expect(res.status).toBe(409);
@@ -177,7 +187,35 @@ describe('game sessions', () => {
 
   it('serves modes with pool sizes', async () => {
     const { body } = await request(app).get('/api/games/modes');
-    expect(body.modes.map((m) => m.id)).toEqual(['HIGHER_LOWER', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'RANKING', 'ESTIMATION']);
+    expect(body.modes.map((m) => m.id)).toEqual(['MIXED', 'HIGHER_LOWER', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'RANKING', 'ESTIMATION']);
     expect(body.pool.find((p) => p.type === 'RANKING' && p.category === 'nepal').count).toBeGreaterThan(0);
+  });
+});
+
+describe('spreadPick', () => {
+  const q = (id, category, subjects = []) => ({ _id: id, category, factIds: subjects.map((s) => `${s}|area`) });
+  const candidates = () => [
+    q(1, 'maths'), q(2, 'maths'), q(3, 'maths'), q(4, 'maths'),
+    q(5, 'geo', ['country:NPL']), q(6, 'geo', ['country:NPL', 'country:IND']), q(7, 'geo', ['country:JPN']),
+    q(8, 'space', ['wd:Q2']),
+  ];
+  const cat = (id) => candidates()[id - 1].category;
+
+  it('covers every category before repeating one, and never reuses a subject in a game', () => {
+    const ids = spreadPick(candidates(), 6, [], new Set(), {}, rng(3)).picked.map((p) => p._id);
+    expect(new Set(ids.slice(0, 3).map(cat))).toEqual(new Set(['maths', 'geo', 'space']));
+    expect(ids).toContain(7);
+    expect(ids).not.toContain(6); // shares Nepal with question 5
+    expect(ids).toHaveLength(6);
+  });
+
+  it('skips subjects the player saw recently and categories weighted to zero', () => {
+    const ids = spreadPick(candidates(), 8, [], new Set(['country:JPN']), { maths: 0 }, rng(3)).picked.map((p) => p._id);
+    expect(ids.sort()).toEqual([5, 8]);
+  });
+
+  it('favours heavier categories over many games', () => {
+    const firsts = Array.from({ length: 400 }, (_, i) => cat(spreadPick(candidates(), 1, [], new Set(), { maths: 1, geo: 9, space: 1 }, rng(i + 1)).picked[0]._id));
+    expect(firsts.filter((c) => c === 'geo').length).toBeGreaterThan(250);
   });
 });
