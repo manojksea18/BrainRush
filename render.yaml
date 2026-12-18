@@ -1,0 +1,26 @@
+# Render Blueprint for the BrainRush API (Dashboard → New → Blueprint → this repo).
+# The background worker is left out: it needs Redis and a paid instance; questions can be
+# refreshed from a PC with `npm run pipeline` / `npm run generate` pointed at Atlas.
+services:
+  - type: web
+    name: brainrush-api
+    runtime: node
+    plan: free
+    region: singapore # closest Render region to Nepal
+    rootDir: server
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true # Render creates a random secret; never reuse the local one
+      - key: MONGODB_URI
+        sync: false # asked for when the Blueprint is created: the Atlas connection string
+      - key: CORS_ORIGINS
+        sync: false # the Vercel site address, e.g. https://brainrush.vercel.app
+      - key: HTTP_USER_AGENT
+        value: BrainRushKnowledgeEngine/1.0 (https://github.com/manojksea18/BrainRush)

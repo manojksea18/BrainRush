@@ -9,3 +9,7 @@ node_modules
 *.log
 .DS_Store
 .claude/settings.local.json
+
+# Any env file except the committed examples (e.g. server/.env.atlas holds the Atlas password)
+.env.*
+!.env.example
