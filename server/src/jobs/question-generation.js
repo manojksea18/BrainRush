@@ -2,7 +2,7 @@ import { VerifiedFact } from '../models/VerifiedFact.js';
 import { GeneratedQuestion } from '../models/GeneratedQuestion.js';
 import { PREDICATES } from '../questions/build.js';
 import { planQuestions, TYPES_BY_KIND } from '../questions/plan.js';
-import { buildPuzzle, puzzleFingerprint, PUZZLE_CATEGORIES } from '../questions/puzzles.js';
+import { buildPuzzle, isTooBasic, NOT_TOO_BASIC, puzzleFingerprint, PUZZLE_CATEGORIES } from '../questions/puzzles.js';
 import { QuestionError } from '../questions/build.js';
 import { QUESTION_TYPES } from '../models/GeneratedQuestion.js';
 import { wordQuestions } from '../questions/wording.js';
@@ -94,7 +94,7 @@ async function planPuzzles(settings, rng) {
   const docs = [];
   for (const category of PUZZLE_CATEGORIES) {
     for (const type of QUESTION_TYPES) {
-      const have = await GeneratedQuestion.countDocuments({ subjectType: 'puzzle', category, type, status: { $in: PENDING_OR_LIVE } });
+      const have = await GeneratedQuestion.countDocuments({ subjectType: 'puzzle', category, type, status: { $in: PENDING_OR_LIVE }, ...NOT_TOO_BASIC });
       const need = Math.min(settings.targetPerBucket - have, Math.ceil(settings.maxPerRun / 4));
       if (need <= 0) continue;
       const taken = new Set(await GeneratedQuestion.distinct('fingerprint', { subjectType: 'puzzle', category, type }));
@@ -102,6 +102,7 @@ async function planPuzzles(settings, rng) {
         const spec = { type, mode: 'puzzle', category, seed: Math.floor(rng() * 2 ** 31) };
         let built;
         try { built = buildPuzzle(spec); } catch (err) { if (err instanceof QuestionError) continue; throw err; }
+        if (isTooBasic(built)) continue;
         const fingerprint = puzzleFingerprint(spec, built);
         if (taken.has(fingerprint)) continue;
         taken.add(fingerprint);

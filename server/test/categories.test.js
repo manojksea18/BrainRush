@@ -118,12 +118,29 @@ describe('puzzle pipeline', () => {
   it('publishes puzzles for every puzzle category and type, and they are playable', async () => {
     for (const category of PUZZLE_CATEGORIES) {
       for (const type of QUESTION_TYPES) {
-        expect(await GeneratedQuestion.countDocuments({ category, type, status: 'APPROVED' }), `${category}/${type}`).toBe(3);
+        // Visual's other formats were all emoji counting, which is too basic to publish.
+        const want = category === 'visual' && type !== 'MULTIPLE_CHOICE' ? 0 : 3;
+        expect(await GeneratedQuestion.countDocuments({ category, type, status: 'APPROVED' }), `${category}/${type}`).toBe(want);
       }
     }
     const agent = request.agent(createApp());
-    const res = await agent.post('/api/games').send({ mode: 'MULTIPLE_CHOICE', category: 'logical-iq' });
+    const res = await agent.post('/api/games').send({ mode: 'MULTIPLE_CHOICE' }); // 3 per puzzle category: 12, enough for a game
     expect(res.status).toBe(201);
+    const small = await agent.post('/api/games').send({ mode: 'MULTIPLE_CHOICE', category: 'logical-iq' }); // only 3
+    expect(small.status).toBe(409);
+  });
+
+  it('publishes no too-basic puzzles and never serves old ones', async () => {
+    expect(await GeneratedQuestion.countDocuments({ status: 'APPROVED', subjectType: 'puzzle', $or: [{ difficulty: 'easy' }, { predicate: { $in: ['count', 'frequency'] } }] })).toBe(0);
+    // Easy puzzles left over from before the filter stay in the database but are never picked:
+    // marking logical-iq's 3 as easy leaves 9 multiple-choice questions, one short of a game.
+    const bucket = { category: 'logical-iq', type: 'MULTIPLE_CHOICE', status: 'APPROVED' };
+    const before = await GeneratedQuestion.find(bucket, { difficulty: 1 }).lean();
+    expect(before).toHaveLength(3);
+    await GeneratedQuestion.updateMany(bucket, { $set: { difficulty: 'easy' } });
+    const res = await request.agent(createApp()).post('/api/games').send({ mode: 'MULTIPLE_CHOICE' });
+    expect(res.status).toBe(409);
+    for (const q of before) await GeneratedQuestion.updateOne({ _id: q._id }, { $set: { difficulty: q.difficulty } });
   });
 
   it('does not make more once each bucket is full', async () => {

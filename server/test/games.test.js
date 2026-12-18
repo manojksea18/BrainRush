@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { startDb } from './helpers/db.js';
-import { capitals, districts, rng } from './helpers/facts.js';
+import { capitals, districts, fact, rng } from './helpers/facts.js';
 import { VerifiedFact } from '../src/models/VerifiedFact.js';
 import { GeneratedQuestion } from '../src/models/GeneratedQuestion.js';
 import { GameSession } from '../src/models/GameSession.js';
@@ -18,7 +18,10 @@ let stopDb, app;
 beforeAll(async () => {
   stopDb = await startDb();
   app = createApp();
-  await VerifiedFact.insertMany([...capitals, ...districts]);
+  // A game needs 10 questions: 8 shared districts plus 4 here give Estimation enough.
+  const more = [['Jumla District', 2531], ['Rolpa District', 1879], ['Ilam District', 1703], ['Chitwan District', 2238]]
+    .map(([n, v], i) => fact(`wd:Q${200 + i}`, n, 'nepal-district', 'area', v));
+  await VerifiedFact.insertMany([...capitals, ...districts, ...more]);
   await SystemSetting.create({ key: 'questionGeneration', value: { targetPerBucket: 12, maxPerRun: 200, puzzles: false } });
   useInlineQueue();
   await generateQuestions({ id: 'seed', data: {} }, { rng: rng(1) });
@@ -152,7 +155,8 @@ describe('game sessions', () => {
     expect(last.body.session.question).toBeNull();
 
     const { body: { results } } = await agent.get(`/api/games/${id}/results`);
-    const n = body.session.total; // fewer than 10 when the pool is small (8 districts here)
+    const n = body.session.total;
+    expect(n).toBe(10);
     const half = Math.ceil(n / 2);
     expect(results).toMatchObject({ correct: half, incorrect: n - half, guest: false, personalBest: true });
     expect(results.review).toHaveLength(n);
@@ -212,6 +216,13 @@ describe('spreadPick', () => {
   it('skips subjects the player saw recently and categories weighted to zero', () => {
     const ids = spreadPick(candidates(), 8, [], new Set(['country:JPN']), { maths: 0 }, rng(3)).picked.map((p) => p._id);
     expect(ids.sort()).toEqual([5, 8]);
+  });
+
+  it('uses each question template at most once per game', () => {
+    const t = (id, category, predicate) => ({ _id: id, category, predicate, factIds: [] });
+    const pool = [t(1, 'sci', 'atomicNumber'), t(2, 'sci', 'atomicNumber'), t(3, 'geo', 'heritageCountry'), t(4, 'geo', 'heritageCountry'), t(5, 'geo', 'capital')];
+    const picked = spreadPick(pool, 5, [], new Set(), {}, rng(2)).picked;
+    expect(picked.map((p) => p.predicate).sort()).toEqual(['atomicNumber', 'capital', 'heritageCountry']);
   });
 
   it('favours heavier categories over many games', () => {

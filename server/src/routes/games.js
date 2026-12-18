@@ -14,6 +14,7 @@ import { finishGame } from '../game/finish.js';
 import { validate } from '../middleware/validate.js';
 import { config } from '../config.js';
 import { questionMix } from '../questions/settings.js';
+import { NOT_TOO_BASIC } from '../questions/puzzles.js';
 
 const router = Router();
 router.use(rateLimit({ windowMs: 15 * 60_000, limit: config.NODE_ENV === 'test' ? 10_000 : 600, standardHeaders: 'draft-7', legacyHeaders: false }));
@@ -79,21 +80,22 @@ const extras = (s) => ({
 
 // shortcut: candidates are a random 2000 of the pool; raise or page if one selection outgrows that.
 const sampleOf = (match, avoid) => GeneratedQuestion.aggregate([
-  { $match: { ...match, _id: { $nin: avoid } } }, { $sample: { size: 2000 } }, { $project: { category: 1, factIds: 1 } },
+  { $match: { ...match, ...NOT_TOO_BASIC, _id: { $nin: avoid } } }, { $sample: { size: 2000 } }, { $project: { category: 1, factIds: 1, predicate: 1 } },
 ]);
 
 // factId is "<subjectKey>|<predicate>": two questions about Nepal, or one fact asked two ways, share a subject.
 const subjectsOf = (q) => (q.factIds ?? []).map((f) => f.split('|')[0]);
 
 // Categories take turns in a weighted random order (Efraimidis–Spirakis: key = u^(1/weight)), so heavier
-// categories come up more often but every game spreads across fields; no two picks share a subject.
+// categories come up more often but every game spreads across fields; no two picks share a subject,
+// and no template (predicate, e.g. "atomic number") is used twice in one game.
 export function spreadPick(candidates, size, picked = [], usedSubjects = new Set(), weights = {}, rng = Math.random) {
   const order = [...Map.groupBy(candidates, (q) => q.category)]
     .map(([category, list]) => ({ list, weight: weights[category] ?? 1 }))
     .filter((g) => g.weight > 0)
     .map((g) => ({ ...g, key: rng() ** (1 / g.weight) }))
     .sort((a, b) => b.key - a.key);
-  const fresh = (q) => !subjectsOf(q).some((s) => usedSubjects.has(s));
+  const fresh = (q) => !subjectsOf(q).some((s) => usedSubjects.has(s)) && !picked.some((p) => p.predicate && p.predicate === q.predicate);
   for (let progress = true; picked.length < size && progress; ) {
     progress = false;
     for (const { list } of order) {
@@ -133,7 +135,7 @@ let poolCache = { at: 0, data: null };
 router.get('/modes', async (_req, res) => {
   if (Date.now() - poolCache.at > 60_000) {
     const rows = await GeneratedQuestion.aggregate([
-      { $match: { status: 'APPROVED' } },
+      { $match: { status: 'APPROVED', ...NOT_TOO_BASIC } },
       { $group: { _id: { type: '$type', category: '$category', difficulty: '$difficulty' }, n: { $sum: 1 } } },
     ]);
     poolCache = { at: Date.now(), data: rows.map(({ _id, n }) => ({ ..._id, count: n })) };
@@ -159,7 +161,7 @@ router.post('/', validate(startSchema), async (req, res) => {
   // Mixed and Unlimited use every question type.
   const match = { status: 'APPROVED', ...(MODES[mode] && { type: mode }), ...(category && { category }), ...(difficulty && { difficulty }) };
   const picked = await pickQuestions(who, match, QUESTIONS_PER_GAME);
-  if (picked.length < 3) return res.status(409).json({ error: 'Not enough questions for this selection yet. Try another category or difficulty.' });
+  if (picked.length < QUESTIONS_PER_GAME) return res.status(409).json({ error: `This selection has fewer than ${QUESTIONS_PER_GAME} questions. Try another category or difficulty.` });
 
   const session = await GameSession.create({ ...who, mode, category, difficulty, questionIds: picked, servedAt: null });
   res.status(201).json({ session: await view(session) });

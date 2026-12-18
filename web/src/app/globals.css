@@ -208,3 +208,42 @@
   .bird { display: none; }
   .parallax { transform: none; }
 }
+
+/* Floating brain mascot in a game: bobs, tilts and squashes as if swimming; still when less motion is preferred. */
+@keyframes swim {
+  0%, 100% { transform: translateY(0) rotate(-4deg) scaleX(1); }
+  25% { transform: translateY(-7px) rotate(2deg) scaleX(0.96); }
+  50% { transform: translateY(-2px) rotate(5deg) scaleX(1); }
+  75% { transform: translateY(-9px) rotate(-2deg) scaleX(0.97); }
+}
+.swim { animation: swim 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .swim { animation: none; } }
+
+/* One-off brain reactions; after each, the brain goes back to swimming. */
+@keyframes brain-jet { /* correct: crouch, rocket up stretched, settle */
+  24% { transform: translateY(8px) scale(1.28, 0.68); }
+  52% { transform: translateY(-48px) scale(0.8, 1.32) rotate(-7deg); }
+  76% { transform: translateY(-20px) scale(1.05, 0.95) rotate(4deg); }
+}
+@keyframes brain-loop { /* streak: jump and spin a full circle */
+  30% { transform: rotate(-140deg) translateY(-36px) scale(1.15); }
+  60% { transform: rotate(-280deg) translateY(-16px) scale(1.2); }
+  100% { transform: rotate(-360deg); }
+}
+@keyframes brain-shake { /* wrong: rattled side to side */
+  12% { transform: translate(-10px, 5px) rotate(-6deg); }
+  26% { transform: translate(9px, -6px) rotate(5deg); }
+  42% { transform: translate(-7px, 4px) rotate(-4deg); }
+  58% { transform: translate(6px, -3px) rotate(3deg); }
+  76% { transform: translate(-3px, 2px) rotate(-1deg); }
+}
+@keyframes brain-droop { /* time's up: tips over and sags */
+  35%, 70% { transform: rotate(26deg) translateY(9px) scale(0.95); }
+}
+.brain-jet { animation: brain-jet 1s cubic-bezier(0.65, 0, 0.35, 1); }
+.brain-loop { animation: brain-loop 1.2s cubic-bezier(0.65, 0, 0.35, 1); }
+.brain-shake { animation: brain-shake 0.7s ease-out; }
+.brain-droop { animation: brain-droop 2s cubic-bezier(0.65, 0, 0.35, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .brain-jet, .brain-loop, .brain-shake, .brain-droop { animation: none; }
+}

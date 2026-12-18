@@ -17,7 +17,7 @@ import { sessionTitle } from "@/lib/game";
 function useCountdown(question, servedAt, serverNow, active, onExpire) {
   const [left, setLeft] = useState(question?.timeLimitSec ?? 0);
   const expire = useRef(onExpire);
-  expire.current = onExpire;
+  useEffect(() => { expire.current = onExpire; });
   useEffect(() => {
     if (!question || !active) return;
     // Server clock decides; translate its remaining time onto the local clock.
@@ -67,13 +67,18 @@ export function Game() {
   useEffect(() => { if (q && !feedback && secs > 0 && secs <= 5) sfx.tick(); }, [secs, q, feedback]);
 
   // Asking for the next question is what starts its timer on the server.
+  // Called by the auto-advance timer and by the button, so only the first call counts.
+  const advancing = useRef(null);
   async function next() {
+    if (advancing.current === feedback) return;
+    advancing.current = feedback;
     if (feedback.next.status === "finished") { sfx.win(); return router.push(`/results/${id}`); }
     try {
       const d = await api(`/games/${id}`);
       setSession(d.session);
       setFeedback(null);
     } catch (e) {
+      advancing.current = null; // let the button retry
       setError(e.message);
     }
   }
@@ -100,7 +105,11 @@ export function Game() {
       <SiteHeader>
         <span className="pixel text-[10px] text-primary">{sessionTitle(session)}</span>
       </SiteHeader>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 pb-12">
+      <BouncingBrain reaction={feedback && {
+        key: feedback.question.id,
+        name: feedback.result.correct ? (feedback.next.streak >= 3 ? "loop" : "jet") : feedback.result.timedOut ? "droop" : "shake",
+      }} />
+      <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 pb-12">
         <div className="flex items-center justify-between text-sm">
           <span className="flex items-center gap-3 text-muted-foreground">
             Question {shown.index + 1}{lives === null && ` of ${session.total}`}
@@ -120,7 +129,12 @@ export function Game() {
         </div>
 
         <AnimatePresence mode="wait">
-          <motion.section key={shown.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.25 }} className="flex flex-col gap-6">
+          {/* Each question springs up from below (slight overshoot); the finished one floats away upwards, shrinking and blurring. */}
+          <motion.section key={shown.id}
+            initial={{ opacity: 0, y: 46, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: { duration: 0.7, ease: [0.2, 1.5, 0.4, 1] } }}
+            exit={{ opacity: 0, y: -28, scale: 0.9, filter: "blur(2px)", transition: { duration: 0.5, ease: "easeIn" } }}
+            className="flex flex-col gap-6">
             <div className="flex items-center gap-3">
               <Timer className={cn("size-4", left < 5 && !feedback ? "text-destructive" : "text-muted-foreground")} aria-hidden />
               <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" role="timer" aria-label={`${Math.ceil(left)} seconds left`}>
@@ -144,10 +158,22 @@ export function Game() {
   );
 }
 
+// Right answers move on quickly; wrong ones wait long enough to read the explanation.
+const readingMs = (result) => result.correct ? 2500 : Math.min(8000, 3000 + ((result.explanation?.length ?? 0) + (result.funFact?.length ?? 0)) * 25);
+
 function Feedback({ result, question, next, onNext }) {
   const partial = !result.correct && result.accuracy > 0;
+  const ms = readingMs(result);
+  const onNextRef = useRef(onNext);
+  useEffect(() => { onNextRef.current = onNext; });
+  const [secsLeft, setSecsLeft] = useState(Math.ceil(ms / 1000));
+  useEffect(() => {
+    const t = setTimeout(() => onNextRef.current(), ms);
+    const tick = setInterval(() => setSecsLeft((s) => Math.max(1, s - 1)), 1000);
+    return () => { clearTimeout(t); clearInterval(tick); };
+  }, [ms]);
   return (
-    <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className={cn("flex flex-col gap-4 bg-card p-6", result.correct ? "neon-box" : "neon-box-accent")} aria-live="polite">
+    <motion.div initial={{ opacity: 0, y: 30, scale: 0.85 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.6, ease: [0.34, 1.56, 0.64, 1] }} className={cn("flex flex-col gap-4 bg-card p-6", result.correct ? "neon-box" : "neon-box-accent")} aria-live="polite">
       <div className="flex items-center gap-3">
         {result.correct ? <CheckCircle2 className="size-7 text-emerald-400" aria-hidden /> : <XCircle className={cn("size-7", partial ? "text-[var(--brand-orange)]" : "text-destructive")} aria-hidden />}
         <p className="text-xl font-semibold">
@@ -169,8 +195,61 @@ function Feedback({ result, question, next, onNext }) {
         <p className="flex gap-2 rounded-xl bg-secondary/60 p-3 text-sm"><Lightbulb className="mt-0.5 size-4 shrink-0 text-[var(--brand-orange)]" aria-hidden />{result.funFact}</p>
       )}
       {result.attribution?.length > 0 && <p className="text-xs text-muted-foreground">Source: {result.attribution.join(" · ")}</p>}
-      <Button size="lg" autoFocus onClick={onNext}>{next.status === "finished" ? "See results" : "Next question"}</Button>
+      <Button size="lg" autoFocus onClick={onNext} className="relative overflow-hidden bg-primary/25 text-foreground hover:bg-primary/35">
+        {/* Bright fill sweeps across until the next question loads by itself. */}
+        <motion.span aria-hidden className="absolute inset-y-0 left-0 bg-primary" initial={{ width: "0%" }} animate={{ width: "100%" }} transition={{ duration: ms / 1000, ease: "linear" }} />
+        <span className="relative font-semibold text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.7)]">
+          {next.status === "finished" ? "See results" : "Next question"} · {secsLeft}s
+        </span>
+      </Button>
     </motion.div>
+  );
+}
+
+// The brain mascot roams the whole screen, bouncing off every edge (squashing against the wall it hits).
+// It passes behind the question and answers (main is z-10) so it never hides what the player must read.
+// Three layers, each with its own transform so they stack: position (moved here every frame),
+// squash (on a wall hit), and the image's swim loop or answer reaction.
+// reaction: { key, name } for the answer just given; it plays once, then the brain swims again.
+const BRAIN_SPEED = 150; // px per second
+function BouncingBrain({ reaction }) {
+  const [played, setPlayed] = useState(null); // key of the last reaction that finished
+  const current = reaction && reaction.key !== played ? reaction : null;
+  const box = useRef(null);
+  const squash = useRef(null);
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return; // stays put at its start spot
+    const el = box.current;
+    const size = el.offsetWidth;
+    let x = window.innerWidth * 0.08, y = window.innerHeight * 0.3;
+    let vx = BRAIN_SPEED, vy = BRAIN_SPEED * 0.75;
+    let last = performance.now(), frame = 0;
+    const hit = (scale) => squash.current?.animate([{ transform: scale }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+    const step = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000); // a background tab resumes without a jump
+      last = now;
+      const maxX = window.innerWidth - size, maxY = window.innerHeight - size;
+      x += vx * dt; y += vy * dt;
+      if (x <= 0 || x >= maxX) { x = Math.max(0, Math.min(maxX, x)); vx = -vx; hit("scale(0.7, 1.2)"); }
+      if (y <= 0 || y >= maxY) { y = Math.max(0, Math.min(maxY, y)); vy = -vy; hit("scale(1.2, 0.7)"); }
+      el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <div ref={box} aria-hidden className="pointer-events-none fixed left-0 top-0 z-0 will-change-transform" style={{ transform: "translate3d(8vw, 30vh, 0)" }}>
+      <div ref={squash}>
+        {/* Remounted per reaction so its animation restarts; the swim loop never ends, so only reactions call setPlayed. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img key={current?.key ?? "swim"} src="/brain.svg" alt="" onAnimationEnd={() => reaction && setPlayed(reaction.key)}
+          className={cn(current ? `brain-${current.name}` : "swim", "size-9 drop-shadow-[0_0_12px_rgb(255_93_160/0.55)] sm:size-16")}
+          style={{ imageRendering: "pixelated" }} />
+      </div>
+    </div>
   );
 }
 

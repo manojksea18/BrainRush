@@ -45,6 +45,7 @@ export default function PlayPage() {
     (meta?.pool ?? []).filter((p) => Object.entries(filter).every(([k, v]) => !v || p[k] === v)).reduce((n, p) => n + p.count, 0), [meta]);
 
   const type = mode === "MIXED" ? undefined : mode;
+  const min = meta?.questionsPerGame ?? 10; // a game always has this many questions
 
   async function start(chosen = mode) {
     setStarting(true);
@@ -78,7 +79,7 @@ export default function PlayPage() {
                 const n = count({ type: m.id === "MIXED" ? undefined : m.id });
                 return (
                   <motion.button
-                    key={m.id} type="button" onClick={() => setMode(m.id)} disabled={!n} aria-pressed={mode === m.id}
+                    key={m.id} type="button" onClick={() => setMode(m.id)} disabled={n < min} aria-pressed={mode === m.id}
                     initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}
                     className={cn(
                       "group flex flex-col gap-3 rounded-2xl border bg-card p-5 text-left transition-all disabled:opacity-40",
@@ -99,7 +100,7 @@ export default function PlayPage() {
               <div className="flex flex-wrap gap-2">
                 <Chip active={!category} onClick={() => setCategory(null)}>All</Chip>
                 {meta.categories.map((c) => (
-                  <Chip key={c.slug} active={category === c.slug} disabled={!count({ type, category: c.slug })} onClick={() => setCategory(c.slug)}>{c.name}</Chip>
+                  <Chip key={c.slug} active={category === c.slug} disabled={count({ type, category: c.slug }) < min} onClick={() => setCategory(c.slug)}>{c.name}</Chip>
                 ))}
               </div>
             </section>
@@ -109,7 +110,7 @@ export default function PlayPage() {
               <div className="flex flex-wrap gap-2">
                 <Chip active={!difficulty} onClick={() => setDifficulty(null)}>Mixed</Chip>
                 {meta.difficulties.map((d) => (
-                  <Chip key={d} active={difficulty === d} disabled={!count({ type, category, difficulty: d })} onClick={() => setDifficulty(d)}>
+                  <Chip key={d} active={difficulty === d} disabled={count({ type, category, difficulty: d }) < min} onClick={() => setDifficulty(d)}>
                     <span className="capitalize">{d}</span>
                   </Chip>
                 ))}
@@ -121,7 +122,7 @@ export default function PlayPage() {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {meta && (
           <div className="flex flex-wrap items-stretch gap-4">
-            <Button size="lg" className="self-center px-8" onClick={() => start()} disabled={starting || !count({ type, category, difficulty })}>
+            <Button size="lg" className="self-center px-8" onClick={() => start()} disabled={starting || count({ type, category, difficulty }) < min}>
               {starting ? "Starting…" : "▶ Start game"}
             </Button>
             <div className="neon-box-accent flex flex-1 items-center gap-4 bg-card p-4">
@@ -130,7 +131,7 @@ export default function PlayPage() {
                 <p className="pixel text-[10px] text-accent">Unlimited</p>
                 <p className="text-muted-foreground">Every format mixed, no question limit. The run ends after 3 wrong answers <Heart className="inline size-3.5 fill-accent text-accent" aria-hidden /><Heart className="inline size-3.5 fill-accent text-accent" aria-hidden /><Heart className="inline size-3.5 fill-accent text-accent" aria-hidden />. Uses your category and difficulty picks.</p>
               </div>
-              <Button variant="outline" onClick={() => start("UNLIMITED")} disabled={starting || count({ category, difficulty }) < 3}>Go</Button>
+              <Button variant="outline" onClick={() => start("UNLIMITED")} disabled={starting || count({ category, difficulty }) < min}>Go</Button>
             </div>
           </div>
         )}
