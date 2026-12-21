@@ -225,6 +225,14 @@ describe('spreadPick', () => {
     expect(picked.map((p) => p.predicate).sort()).toEqual(['atomicNumber', 'capital', 'heritageCountry']);
   });
 
+  it('puts at most 3 questions of one subject type (e.g. countries) in a game', () => {
+    const c = (id, category) => ({ _id: id, category, subjectType: 'country', predicate: `p${id}`, factIds: [] });
+    const pool = [c(1, 'pop'), c(2, 'health'), c(3, 'politics'), c(4, 'geo'), c(5, 'pop'), { _id: 6, category: 'space', subjectType: 'planet', predicate: 'orbit', factIds: [] }];
+    const picked = spreadPick(pool, 6, [], new Set(), {}, rng(4)).picked;
+    expect(picked.filter((p) => p.subjectType === 'country')).toHaveLength(3);
+    expect(picked.map((p) => p._id)).toContain(6);
+  });
+
   it('favours heavier categories over many games', () => {
     const firsts = Array.from({ length: 400 }, (_, i) => cat(spreadPick(candidates(), 1, [], new Set(), { maths: 1, geo: 9, space: 1 }, rng(i + 1)).picked[0]._id));
     expect(firsts.filter((c) => c === 'geo').length).toBeGreaterThan(250);

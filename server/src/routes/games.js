@@ -55,6 +55,9 @@ const publicQuestion = (q, index) => ({
 // serve=true hands out the current question and starts its timer (once). Answer responses
 // don't serve the next question, so its clock can't run while the player reads feedback.
 async function view(session, { serve = false } = {}) {
+  // Starting the timer and loading the question run in parallel: one database round trip instead of two.
+  const questionId = serve && session.status === 'active' ? session.questionIds[session.currentIndex] : null;
+  const loading = questionId ? GeneratedQuestion.findById(questionId).lean() : null;
   if (serve && session.status === 'active' && !session.servedAt) {
     session = (await GameSession.findOneAndUpdate(
       { _id: session._id, status: 'active', currentIndex: session.currentIndex, servedAt: null },
@@ -62,7 +65,10 @@ async function view(session, { serve = false } = {}) {
       { returnDocument: 'after' }
     )) ?? (await GameSession.findById(session._id));
   }
-  const q = serve && session.status === 'active' ? await GeneratedQuestion.findById(session.questionIds[session.currentIndex]).lean() : null;
+  // A concurrent answer may have moved the game on meanwhile: only show the question if it is still current.
+  const fetched = await loading;
+  const q = fetched && session.status === 'active' && String(session.questionIds[session.currentIndex]) === String(questionId) ? fetched
+    : serve && session.status === 'active' ? await GeneratedQuestion.findById(session.questionIds[session.currentIndex]).lean() : null;
   return {
     id: String(session._id), mode: session.mode, modeName: SESSION_MODES[session.mode].name,
     category: session.category ?? null, difficulty: session.difficulty ?? null,
@@ -80,7 +86,7 @@ const extras = (s) => ({
 
 // shortcut: candidates are a random 2000 of the pool; raise or page if one selection outgrows that.
 const sampleOf = (match, avoid) => GeneratedQuestion.aggregate([
-  { $match: { ...match, ...NOT_TOO_BASIC, _id: { $nin: avoid } } }, { $sample: { size: 2000 } }, { $project: { category: 1, factIds: 1, predicate: 1 } },
+  { $match: { ...match, ...NOT_TOO_BASIC, _id: { $nin: avoid } } }, { $sample: { size: 2000 } }, { $project: { category: 1, factIds: 1, predicate: 1, subjectType: 1 } },
 ]);
 
 // factId is "<subjectKey>|<predicate>": two questions about Nepal, or one fact asked two ways, share a subject.
@@ -88,14 +94,17 @@ const subjectsOf = (q) => (q.factIds ?? []).map((f) => f.split('|')[0]);
 
 // Categories take turns in a weighted random order (Efraimidis–Spirakis: key = u^(1/weight)), so heavier
 // categories come up more often but every game spreads across fields; no two picks share a subject,
-// and no template (predicate, e.g. "atomic number") is used twice in one game.
+// no template (predicate, e.g. "atomic number") is used twice in one game, and at most SAME_KIND_PER_GAME
+// questions share a subject type (so a game is not mostly "rank these countries by …").
+const SAME_KIND_PER_GAME = 3;
 export function spreadPick(candidates, size, picked = [], usedSubjects = new Set(), weights = {}, rng = Math.random) {
   const order = [...Map.groupBy(candidates, (q) => q.category)]
     .map(([category, list]) => ({ list, weight: weights[category] ?? 1 }))
     .filter((g) => g.weight > 0)
     .map((g) => ({ ...g, key: rng() ** (1 / g.weight) }))
     .sort((a, b) => b.key - a.key);
-  const fresh = (q) => !subjectsOf(q).some((s) => usedSubjects.has(s)) && !picked.some((p) => p.predicate && p.predicate === q.predicate);
+  const fresh = (q) => !subjectsOf(q).some((s) => usedSubjects.has(s)) && !picked.some((p) => p.predicate && p.predicate === q.predicate)
+    && (!q.subjectType || picked.filter((p) => p.subjectType === q.subjectType).length < SAME_KIND_PER_GAME);
   for (let progress = true; picked.length < size && progress; ) {
     progress = false;
     for (const { list } of order) {
