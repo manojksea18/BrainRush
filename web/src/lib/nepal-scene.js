@@ -266,27 +266,6 @@ export function sunSprite() {
   return c.toDataURL();
 }
 
-/** Nepal's double-pennant flag on a pole: crimson, blue border, white moon above and sun below. */
-export function nepalFlagSprite() {
-  const W = 20, H = 48, X = 3; // flag starts right of the pole
-  const { c, R } = surface(W, H);
-  R(1, 0, 2, H, "#8a7aa8"); R(0, 0, 4, 2, C.gold); // pole and finial
-  // Row widths of the two pennants (upper: rows 2-12, lower: rows 13-25).
-  const rows = [];
-  for (let y = 0; y < 11; y++) rows.push(Math.round(2 + y * 1.25));
-  for (let y = 0; y < 13; y++) rows.push(Math.round(5 + y * 0.95));
-  rows.forEach((w, i) => {
-    const y = 2 + i, edge = i === 0 || i === 11 || i === rows.length - 1;
-    R(X, y, w, 1, "#1f3fae");
-    if (!edge && w > 2) R(X + 1, y, w - 2, 1, "#dc143c");
-  });
-  // Moon: a white bowl under a small disc.
-  R(X + 2, 8, 1, 1, C.white); R(X + 6, 8, 1, 1, C.white); R(X + 3, 9, 3, 1, C.white); R(X + 4, 7, 1, 1, C.white);
-  // Sun: disc with four rays.
-  R(X + 4, 18, 3, 3, C.white); R(X + 5, 16, 1, 1, C.white); R(X + 5, 22, 1, 1, C.white); R(X + 2, 19, 1, 1, C.white); R(X + 8, 19, 1, 1, C.white);
-  return c.toDataURL();
-}
-
 // Even-odd point-in-polygon on [x, y] pairs.
 function inside(x, y, poly) {
   let hit = false;

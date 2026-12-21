@@ -232,7 +232,7 @@ function BouncingBrain({ reaction }) {
       for (let i = 0; i < 6; i++) {
         const b = document.createElement("span");
         const r = 5 + Math.random() * 9;
-        b.className = "absolute rounded-full border-2 border-cyan-100 bg-cyan-200/25 shadow-[0_0_8px_rgb(165_243_252/0.8)]";
+        b.className = "absolute rounded-full border-2 border-[#a07a4f] bg-[#5e4126]/55 shadow-[0_0_6px_rgb(120_85_50/0.7)]"; // muddy brown
         Object.assign(b.style, { left: `${cx - r}px`, top: `${cy - r}px`, width: `${2 * r}px`, height: `${2 * r}px` });
         bubbles.current?.append(b);
         const dx = nx * (20 + Math.random() * 50) + (Math.random() - 0.5) * 40;
