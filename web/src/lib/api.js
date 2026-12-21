@@ -13,4 +13,3 @@ export async function api(path, { method = "GET", body } = {}) {
   }
   return data;
 }
-hwo 
