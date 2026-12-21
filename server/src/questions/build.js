@@ -9,6 +9,7 @@ const num = (v) => v.toLocaleString('en-US', { maximumFractionDigits: Math.abs(v
 const SUFFIX = {
   km2: ' km²', m: ' m', km: ' km', d: ' days', years: ' years', pct: '%',
   per1000: ' per thousand live births', births: ' births per woman', perkm2: ' people per km²',
+  ly: ' light-years', earthRadii: ' times the width of Earth',
 };
 export const formatValue = (v, unit) => `${num(v)}${SUFFIX[unit] ?? ''}`;
 export const yearOf = (f) => (f.validFrom ? new Date(f.validFrom).getUTCFullYear() : null);
@@ -35,6 +36,8 @@ const indicator = (noun, { ask, state, margin = 0.08 }) => ({
   claim: (a, c, b, y) => `${a} had a ${c} ${noun} than ${b} in ${y}.`,
   ask, state,
 });
+
+const toFrom = (word) => (/^(closer|nearest)$/.test(word) ? 'to' : 'from'); // "closer to Earth", "farther from Earth"
 
 // Fact -> answer questions. level: difficulty of the multiple-choice version (true/false is a step easier).
 const EASIER = { expert: 'hard', hard: 'medium', medium: 'easy', easy: 'easy' };
@@ -105,6 +108,39 @@ export const PREDICATES = {
     claim: (a, c, b) => `${a} has a ${c} atomic number than ${b}.`,
     ask: (s) => `What is the atomic number of ${s}?`,
     state: (f) => `${f.subject} has atomic number ${formatValue(f.numericalValue, f.unit)}`,
+  },
+  yearLength: {
+    kind: 'number', margin: 0.1,
+    comparative: { max: 'longer', min: 'shorter' },
+    superlative: { max: 'longest', min: 'shortest' },
+    hl: (c) => `Which exoplanet has the ${c} year?`,
+    mc: (s) => `Which of these exoplanets has the ${s} year?`,
+    rank: (s, l) => `Rank these exoplanets from ${s} to ${l} year.`,
+    claim: (a, c, b) => `A year on ${a} is ${c} than a year on ${b}.`,
+    ask: (s) => `How many Earth days does it take ${s} to orbit its star once?`,
+    state: (f) => `${f.subject} orbits its star once every ${formatValue(f.numericalValue, f.unit)}`,
+  },
+  distanceFromEarth: {
+    kind: 'number', margin: 0.1,
+    comparative: { max: 'farther', min: 'closer' },
+    superlative: { max: 'farthest', min: 'nearest' },
+    hl: (c) => `Which exoplanet is ${c} ${toFrom(c)} Earth?`,
+    mc: (s) => `Which of these exoplanets is the ${s} ${toFrom(s)} Earth?`,
+    rank: (s, l) => `Rank these exoplanets from ${s} to ${l} from Earth.`,
+    claim: (a, c, b) => `${a} is ${c} ${toFrom(c)} Earth than ${b}.`,
+    ask: (s) => `How far is ${s} from Earth, in light-years?`,
+    state: (f) => `${f.subject} is about ${formatValue(f.numericalValue, f.unit)} from Earth`,
+  },
+  planetRadius: {
+    kind: 'number', margin: 0.1, answerUnit: 'earthRadii',
+    comparative: { max: 'wider', min: 'narrower' },
+    superlative: { max: 'widest', min: 'narrowest' },
+    hl: (c) => `Which exoplanet is ${c}?`,
+    mc: (s) => `Which of these exoplanets is the ${s}?`,
+    rank: (s, l) => `Rank these exoplanets from ${s} to ${l}.`,
+    claim: (a, c, b) => `${a} is ${c} than ${b}.`,
+    ask: (s) => `How many times wider than Earth is ${s}?`,
+    state: (f) => `${f.subject} is ${formatValue(f.numericalValue, f.unit)}`,
   },
   capital: {
     kind: 'entity',

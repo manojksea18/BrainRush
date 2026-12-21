@@ -247,6 +247,33 @@ export const SOURCE_DEFINITIONS = [
     category: 'psychology', subcategory: 'cognitive-biases', subjectType: 'cognitive-bias', frequencyHours: 720,
     params: { selector: '?item wdt:P31 wd:Q1127759; wikibase:sitelinks ?l. FILTER(?l >= 15)', predicates: ['meaning'] },
   },
+  // ---- NASA ----
+  {
+    type: 'api',
+    sourceId: 'nasa-exoplanets',
+    name: 'NASA Exoplanet Archive: well-known exoplanets',
+    url: 'https://exoplanetarchive.ipac.caltech.edu',
+    apiEndpoint: 'https://exoplanetarchive.ipac.caltech.edu/TAP/sync',
+    connector: 'nasa',
+    reliability: 'official',
+    license: 'Public (NASA Exoplanet Archive; acknowledgement requested)',
+    attribution: 'This research has made use of the NASA Exoplanet Archive, which is operated by the California Institute of Technology, under contract with NASA',
+    category: 'space', subcategory: 'exoplanets', subjectType: 'exoplanet', frequencyHours: 720,
+    params: {
+      predicates: ['yearLength', 'distanceFromEarth', 'planetRadius'],
+      // Archive name -> name players know. shortcut: hand-picked famous planets; add rows to grow the pool.
+      planets: {
+        'Proxima Cen b': 'Proxima Centauri b', 'eps Eri b': 'Epsilon Eridani b', '51 Peg b': '51 Pegasi b',
+        '55 Cnc e': '55 Cancri e', 'bet Pic b': 'Beta Pictoris b', 'Barnard b': "Barnard's Star b",
+        "Teegarden's Star b": "Teegarden's Star b", 'Ross 128 b': 'Ross 128 b', 'HR 8799 b': 'HR 8799 b',
+        ...Object.fromEntries('bcdefgh'.split('').map((l) => [`TRAPPIST-1 ${l}`, `TRAPPIST-1 ${l}`])),
+        ...Object.fromEntries(['Kepler-22 b', 'Kepler-452 b', 'Kepler-186 f', 'Kepler-16 b', 'Kepler-10 b', 'Kepler-62 f',
+          'Kepler-442 b', 'Kepler-1649 c', 'Kepler-7 b', 'HD 209458 b', 'HD 189733 b', 'WASP-12 b', 'WASP-17 b', 'WASP-39 b',
+          'WASP-121 b', 'KELT-9 b', 'HAT-P-7 b', 'GJ 1214 b', 'GJ 436 b', 'K2-18 b', 'LHS 1140 b', 'CoRoT-7 b', 'TOI-700 d',
+          'PSR B1257+12 c'].map((n) => [n, n])),
+      },
+    },
+  },
   {
     ...worldBank,
     sourceId: 'worldbank-population',

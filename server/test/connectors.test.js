@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as wikidata from '../src/knowledge/connectors/wikidata.js';
 import * as worldbank from '../src/knowledge/connectors/worldbank.js';
+import * as nasa from '../src/knowledge/connectors/nasa.js';
+import { verifyObservations } from '../src/knowledge/verify.js';
+import { buildQuestion } from '../src/questions/build.js';
 
 const countrySource = { subjectType: 'country', params: { keyPrefix: 'country', keyProperty: 'P298' } };
 
@@ -81,5 +84,45 @@ describe('worldbank connector', () => {
     const rows = await worldbank.fetchRows({ indicator: 'SP.DYN.LE00.IN', predicate: 'lifeExpectancy', years: 1, countriesOnly: true });
     expect(rows.map((r) => r.iso3)).toEqual(['KOR']);
     expect(worldbank.extract(rows[0])).toMatchObject({ subject: 'South Korea', value: 83.5, unit: 'years' });
+  });
+});
+
+describe('nasa exoplanet connector', () => {
+  const source = { subjectType: 'exoplanet', params: {} };
+
+  it('reads the year, converts parsecs to light-years and skips estimated radii', async () => {
+    let asked;
+    globalThis.fetch = async (url) => {
+      asked = decodeURIComponent(String(url));
+      return new Response(JSON.stringify([
+        { pl_name: 'Proxima Cen b', pl_orbper: 11.18465, sy_dist: 1.30119, pl_rade: 1.02, tran_flag: 0 },
+        { pl_name: "Teegarden's Star b", pl_orbper: 4.90634, sy_dist: 3.83078, pl_rade: 2.1, tran_flag: 1 },
+      ]));
+    };
+    const rows = await nasa.fetchRows({
+      planets: { 'Proxima Cen b': 'Proxima Centauri b', "Teegarden's Star b": "Teegarden's Star b" },
+      predicates: ['yearLength', 'distanceFromEarth', 'planetRadius'],
+    });
+    expect(asked).toContain("'Teegarden''s Star b'"); // quote escaped in the ADQL query
+    expect(rows.filter((r) => r.predicate === 'planetRadius').map((r) => r.planet)).toEqual(["Teegarden's Star b"]);
+    const dist = nasa.extract(rows.find((r) => r.predicate === 'distanceFromEarth'), source);
+    expect(dist).toMatchObject({ subjectKey: 'exoplanet:Proxima Cen b', subject: 'Proxima Centauri b', unit: 'ly', subjectType: 'exoplanet' });
+    expect(dist.value).toBeCloseTo(4.2439, 3);
+  });
+
+  it('surfaces archive errors and rejects unknown predicates', async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: 'bad query' }));
+    await expect(nasa.fetchRows({ planets: { x: 'x' }, predicates: ['yearLength'] })).rejects.toThrow(/bad query/);
+    expect(() => nasa.extract({ planet: 'x', predicate: 'mass', value: 1 }, source)).toThrow(/Unsupported/);
+  });
+
+  it('verifies from the single official source and builds readable questions', () => {
+    const obs = (value) => [{ sourceId: 'nasa-exoplanets', reliability: 'official', value, unit: 'ly', observedAt: null }];
+    expect(verifyObservations('distanceFromEarth', 'exoplanet', obs(4.24)).status).toBe('VERIFIED');
+    const fact = (factId, subject, value) => [factId, { factId, subject, predicate: 'distanceFromEarth', numericalValue: value, unit: 'ly', verificationStatus: 'VERIFIED' }];
+    const facts = new Map([fact('a', 'Proxima Centauri b', 4.24), fact('b', 'TRAPPIST-1 e', 40.5)]);
+    const q = buildQuestion({ type: 'HIGHER_LOWER', mode: 'compare', predicate: 'distanceFromEarth', factIds: ['a', 'b'], direction: 'min' }, facts);
+    expect(q.prompt).toBe('Which exoplanet is closer to Earth?');
+    expect(q.options.find((o) => o.id === q.answer).label).toBe('Proxima Centauri b');
   });
 });

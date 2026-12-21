@@ -44,6 +44,7 @@ export function shareText(r, origin) {
 export const UNIT_LABEL = {
   km2: "km²", m: "m", km: "km", d: "days", count: "people", number: "",
   years: "years", pct: "%", per1000: "per 1,000 births", births: "births per woman", perkm2: "people per km²",
+  ly: "light-years", earthRadii: "× Earth",
 };
 
 export const formatNumber = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
