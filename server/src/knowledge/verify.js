@@ -9,6 +9,10 @@ export const POLICIES = {
   length: { kind: 'number', unit: 'km', tolerance: 0.03, positive: true },
   orbitalPeriod: { kind: 'number', unit: 'd', tolerance: 0.01, positive: true },
   atomicNumber: { kind: 'number', unit: 'count', tolerance: 0, positive: true },
+  // NASA Exoplanet Archive: one official source.
+  yearLength: { kind: 'number', unit: 'd', tolerance: 0.01, positive: true },
+  distanceFromEarth: { kind: 'number', unit: 'ly', tolerance: 0.02, positive: true },
+  planetRadius: { kind: 'number', unit: 'earthRadii', tolerance: 0.05, positive: true },
   capital: { kind: 'entity', unit: null },
   currency: { kind: 'entity', unit: null },
   locatedIn: { kind: 'entity', unit: null },
