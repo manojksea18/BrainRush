@@ -19,4 +19,5 @@ export const CATEGORIES = [
   { slug: 'health', name: 'Health and the Human Body' },
   { slug: 'population', name: 'Population' },
 ];
+export const CATEGORY_NAME = Object.fromEntries(CATEGORIES.map((c) => [c.slug, c.name]));
 export const CATEGORY_SLUGS = new Set(CATEGORIES.map((c) => c.slug));

@@ -2,7 +2,7 @@ import { VerifiedFact } from '../models/VerifiedFact.js';
 import { GeneratedQuestion } from '../models/GeneratedQuestion.js';
 import { PREDICATES } from '../questions/build.js';
 import { planQuestions, TYPES_BY_KIND } from '../questions/plan.js';
-import { buildPuzzle, isTooBasic, NOT_TOO_BASIC, puzzleFingerprint, PUZZLE_CATEGORIES } from '../questions/puzzles.js';
+import { buildPuzzle, isTooBasic, NOT_TOO_BASIC, puzzleFingerprint, puzzleKinds, PUZZLE_CATEGORIES } from '../questions/puzzles.js';
 import { QuestionError } from '../questions/build.js';
 import { QUESTION_TYPES } from '../models/GeneratedQuestion.js';
 import { wordQuestions } from '../questions/wording.js';
@@ -98,8 +98,16 @@ async function planPuzzles(settings, rng) {
       const need = Math.min(settings.targetPerBucket - have, Math.ceil(settings.maxPerRun / 4));
       if (need <= 0) continue;
       const taken = new Set(await GeneratedQuestion.distinct('fingerprint', { subjectType: 'puzzle', category, type }));
-      for (let attempt = 0, made = 0; made < need && attempt < need * 10; attempt++) {
-        const spec = { type, mode: 'puzzle', category, seed: Math.floor(rng() * 2 ** 31) };
+      // Fill the rarest pattern first, so no format is mostly one kind of puzzle. Used-up patterns drop out.
+      const count = Object.fromEntries(puzzleKinds(category, type).map((k) => [k, { live: 0, misses: 0 }]));
+      for (const { _id, n } of await GeneratedQuestion.aggregate([
+        { $match: { subjectType: 'puzzle', category, type, status: { $in: PENDING_OR_LIVE } } }, { $group: { _id: '$predicate', n: { $sum: 1 } } },
+      ])) if (count[_id]) count[_id].live = n;
+      for (let made = 0; made < need; ) {
+        const [kind, tally] = Object.entries(count).filter(([, c]) => c.misses < 30).sort((a, b) => a[1].live - b[1].live)[0] ?? [];
+        if (!kind) break;
+        tally.misses++;
+        const spec = { type, mode: 'puzzle', category, kind, seed: Math.floor(rng() * 2 ** 31) };
         let built;
         try { built = buildPuzzle(spec); } catch (err) { if (err instanceof QuestionError) continue; throw err; }
         if (isTooBasic(built)) continue;
@@ -107,6 +115,8 @@ async function planPuzzles(settings, rng) {
         if (taken.has(fingerprint)) continue;
         taken.add(fingerprint);
         made++;
+        tally.live++;
+        tally.misses = 0;
         docs.push({
           type, category, subjectType: 'puzzle', predicate: built.kind, difficulty: built.difficulty, spec,
           options: built.options, answer: built.answer, unit: built.unit, factIds: [], factSnapshot: [],

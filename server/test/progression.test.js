@@ -14,6 +14,7 @@ import { User } from '../src/models/User.js';
 import { useInlineQueue } from '../src/jobs/inline.js';
 import { generateQuestions } from '../src/jobs/question-generation.js';
 import { syncAchievements } from '../src/game/achievements.js';
+import { yetiGap } from '../src/game/modes.js';
 import { clearLeaderboardCache } from '../src/routes/leaderboards.js';
 import { createApp } from '../src/app.js';
 
@@ -201,6 +202,76 @@ describe('unlimited mode', () => {
     expect(end.session).toMatchObject({ status: 'finished', lives: 0 });
     const r = (await agent.get(`/api/games/${session.id}/results`)).body.results;
     expect(r.correct).toBe(12);
+    expect(r.xpEarned).toBeGreaterThan(0);
+  });
+});
+
+describe('yeti chase', () => {
+  it('ends when the yeti catches up, and the yeti speeds up with distance', async () => {
+    const a = (correct, fast) => ({ correct, points: correct ? { base: 100, speed: fast ? 40 : 10 } : { base: 0, speed: 0 } });
+    expect(yetiGap([])).toBe(5);
+    expect(yetiGap([a(false), a(true, true), a(true, false)])).toBe(4); // -2, +1, then slow and right only holds
+    expect(yetiGap([a(false), a(false)])).toBe(1); // two early slips are survivable
+    expect(yetiGap(Array(9).fill(a(true, true)))).toBe(6); // capped
+    expect(yetiGap([...Array(10).fill(a(true, true)), a(false)])).toBe(3); // 3 steps lost from question 11 on
+
+    const agent = await player();
+    const { session } = (await agent.post('/api/games').send({ mode: 'YETI' })).body;
+    expect(session).toMatchObject({ yetiGap: 5, endless: true });
+    for (let i = 0; i < 11; i++) await answerOne(agent, session.id, true);
+    expect((await answerOne(agent, session.id, false)).session).toMatchObject({ status: 'active', yetiGap: 3 });
+    expect((await answerOne(agent, session.id, false)).session).toMatchObject({ status: 'finished', yetiGap: 0 });
+  });
+});
+
+describe('triple dare', () => {
+  it('shows only the topic until a stake is chosen, then multiplies wins and takes losses', async () => {
+    const agent = await player();
+    const { session } = (await agent.post('/api/games').send({ mode: 'DARE' })).body;
+    const url = `/api/games/${session.id}`;
+    const before = (await agent.get(url)).body.session;
+    expect(before.question).toBeNull();
+    expect(before.servedAt).toBeNull();
+    expect(Object.keys(before.upNext).sort()).toEqual(['category', 'categoryName', 'difficulty', 'type']);
+    expect((await agent.post(`${url}/answers`).send({ index: 0, answer: null })).status).toBe(409);
+    expect((await agent.post(`${url}/dare`).send({ index: 0, stake: 9 })).status).toBe(400);
+
+    expect((await agent.post(`${url}/dare`).send({ index: 0, stake: 3 })).body.session).toMatchObject({ stake: 3, upNext: null, question: { index: 0 } });
+    expect((await agent.post(`${url}/dare`).send({ index: 0, stake: 1 })).status).toBe(409); // no changing your mind once you've seen it
+    const won = await answerOne(agent, session.id, true);
+    const plain = won.result.points;
+    expect(plain.total).toBe(Math.round((plain.base + plain.speed + plain.streakBonus) * 0.5) * 3);
+
+    await agent.post(`${url}/dare`).send({ index: 1, stake: 2 });
+    const lost = await answerOne(agent, session.id, false);
+    expect(lost.session.score).toBeLessThan(won.session.score);
+    // A loss can't push the score below zero.
+    await GameSession.updateOne({ _id: session.id }, { $set: { score: 10 } });
+    await agent.post(`${url}/dare`).send({ index: 2, stake: 3 });
+    expect((await answerOne(agent, session.id, false)).session.score).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('avalanche', () => {
+  it('serves the next question straight away, charges time for mistakes and ends with the minute', async () => {
+    const agent = await player();
+    const { session } = (await agent.post('/api/games').send({ mode: 'AVALANCHE' })).body;
+    const url = `/api/games/${session.id}`;
+    const first = (await agent.get(url)).body.session;
+    expect(['TRUE_FALSE', 'HIGHER_LOWER']).toContain(first.question.type);
+    expect(new Date(first.endsAt) - new Date(first.servedAt)).toBeGreaterThan(59_000);
+
+    const right = (await answerOne(agent, session.id, true)).session;
+    expect(right.question.index).toBe(1);
+    expect(right.endsAt).toBe(first.endsAt);
+    const wrong = (await answerOne(agent, session.id, false)).session;
+    expect(new Date(first.endsAt) - new Date(wrong.endsAt)).toBe(3000);
+
+    await GameSession.updateOne({ _id: session.id }, { $set: { endsAt: new Date(Date.now() - 5000) } });
+    const late = await answerOne(agent, session.id, true); // too late: not counted
+    expect(late).toMatchObject({ result: null, session: { status: 'finished', index: 2 } });
+    const r = (await agent.get(`${url}/results`)).body.results;
+    expect(r.review).toHaveLength(2);
     expect(r.xpEarned).toBeGreaterThan(0);
   });
 });

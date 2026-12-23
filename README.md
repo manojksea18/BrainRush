@@ -23,6 +23,7 @@ The browser only talks to `web`. `web` proxies `/api/*` to the API (`next.config
 - **Phase 3 (done):** question generation from verified facts (5 formats), OpenAI wording with a template fallback, a 9-check validation pipeline plus optional AI language review, duplicate detection, publishing, and automatic quarantine when facts change.
 - **Phase 4 (done):** game engine with server-side sessions, five modes, timers, scoring, XP and levels, daily streaks, player stats, guest play, results and answer review, and the play, game and results screens.
 - **Phase 5 (done):** retro arcade redesign, achievements, the numbered Daily Brain Challenge with sharing and an archive, Unlimited mode, themed packs, sound effects, leaderboards (daily, weekly, all-time, per skill area), public player profiles with a 30-day score chart, and the rebuilt dashboard and landing page.
+- **New modes (Dec 2026):** Yeti Chase, Triple Dare and Avalanche.
 - Phases 6–7: not started. The cognitive puzzle engine (spec §7) isn't scheduled in any phase yet.
 
 ## Prerequisites
@@ -170,13 +171,20 @@ fact changes (verification) ─► QUARANTINED / EXPIRED          daily refresh 
 
 | Format | Built from | Answer computed as |
 |---|---|---|
-| `MULTIPLE_CHOICE` | capital (subject + 3 other countries' capitals), or 4 subjects of one numeric fact | matching entity id / largest or smallest value |
+| `MULTIPLE_CHOICE` | one fact (a capital, an author, a host city…) + 3 believable wrong answers, or 4 subjects of one numeric fact | matching entity id / largest or smallest value |
 | `HIGHER_LOWER` | 2 subjects, numeric | larger or smaller value |
 | `TRUE_FALSE` | "X is the capital of Y" (half true) or "A has a larger … than B" | entity id equality / value comparison |
 | `RANKING` | 4 subjects, numeric | values sorted |
 | `ESTIMATION` | 1 numeric fact | the value (Phase 4 scores closeness) |
 
 Questions only compare like with like: the same subject type, unit and, for population, the same year. Values closer than a margin (area and population 10%, elevation 1%) are never compared. Difficulty comes from how close the values are (closest pair ratio ≥2 easy, ≥1.3 medium, otherwise hard); capital multiple choice is medium, capital true/false easy, estimation hard.
+
+**Patterns.**
+- Most topics have two or three wordings. The planner picks one (`spec.variant`), so the same sentence doesn't come up every time.
+- Wrong answers and false claims come from the same continent, or from an event within 24 years, when there are enough.
+- About 80% of two-way comparisons use values within 3x of each other.
+- Countries known to have under 300,000 people or 300 km² are left out while at least 20 others remain.
+- Questions that name their own answer ("What is the capital of Tunisia?" Tunis) are never made.
 
 **Validation** (`questions/validate.js`). Every question must pass all of these:
 
@@ -196,7 +204,7 @@ Questions only compare like with like: the same subject type, unit and, for popu
 If AI wording breaks a wording or explanation rule, the question falls back to the template text and is checked again. A failing AI call also falls back to templates. Questions move through `GENERATED → VALIDATING → APPROVED` or `REJECTED`. When a fact stops being `VERIFIED` its questions become `QUARANTINED` (or `EXPIRED` if the fact is outdated) and their fingerprint is freed, so a fresh question can be made later.
 
 **Cost controls** (`systemSettings` key `questionGeneration`, defaults in `questions/settings.js`):
-- At most `targetPerBucket` (30) live questions per subject type × fact × format.
+- At most `targetPerBucket` (60) live questions per subject type × fact × format.
 - At most `maxPerRun` (60) new questions per hourly run, spread evenly across buckets.
 - `batchSize` (10) questions per OpenAI request, with structured JSON output.
 - Facts are reused across many questions, nothing is planned that already exists, and per-question token counts are stored in `ai`.
@@ -215,7 +223,7 @@ Live run (Dec 2026, template wording): 477 approved and 3 rejected (2 near-dupli
 | Category | Where questions come from |
 |---|---|
 | Nepal, World Geography, General Knowledge, Science and Technology, History and Culture, Nature and Animals, World Records, Space | Verified facts from the sources under *External APIs* |
-| Mathematics, Logical IQ, Visual Intelligence, Estimation | Computed puzzles (`server/src/questions/puzzles.js`): arithmetic, fractions, number sequences, syllogisms, ordering clues, emoji patterns and counts, unit conversions. Each is rebuilt from `{category, type, seed}`, so the validator re-derives the answer the same way as for fact questions. No AI is used. These are not facts, so they have no external source. |
+| Mathematics, Logical IQ, Visual Intelligence, Estimation | Computed puzzles (`server/src/questions/puzzles.js`): percentages and other maths traps, number and letter sequences, secret codes, syllogisms, ordering clues, symbol patterns, clock angles, solid shapes, everyday quantities. Most formats have several patterns, and generation fills the rarest one first. Each is rebuilt from `{category, type, kind, seed}`, so the validator re-derives the answer the same way as for fact questions. No AI is used. These are not facts, so they have no external source. |
 
 Puzzle generation has its own budget and can be turned off with the `puzzles: false` generation setting.
 
@@ -229,6 +237,12 @@ Puzzle generation has its own budget and can be turned off with the `puzzles: fa
 | Ranking Challenge | `RANKING` | 40 s | share of pairs in the right order; ×1.2 |
 | Closest Wins | `ESTIMATION` | 30 s | log-scale closeness (within 10% counts as correct, 2× off scores 0); ×1.2 |
 
+| Run mode | Length | Rule |
+|---|---|---|
+| Yeti Chase | endless | You start 5 steps ahead (6 at most). A quick right answer gains one, a slow one holds, a wrong one loses 2, plus 1 more for every 10 questions answered. Caught at 0. |
+| Triple Dare | 10 questions | You see the topic, difficulty and format, then stake ×1, ×2 or ×3. A wrong answer costs 75 × (stake − 1). The score never drops below 0. |
+| Avalanche | 60 seconds | True/false and higher/lower only. The clock runs through the whole game and a wrong answer takes 3 s off it. |
+
 **Points** (`server/src/game/scoring.js`):
 - Base points for difficulty (100 easy, 150 medium, 200 hard), scaled by accuracy.
 - Speed bonus of up to +50%.
@@ -240,7 +254,7 @@ Scores feed overall, geography, general knowledge, mathematics, logic and visual
 
 **Fairness and anti-cheat** (`server/src/routes/games.js`):
 - The client sends only `{ index, answer }`. Correctness, points and XP are computed on the server, and answers are never sent before the player answers.
-- A question's timer starts when the client fetches it (`GET /api/games/:id`), not when the previous answer is sent. Refreshing doesn't restart it. Answers past the limit plus 2 s grace score 0.
+- A question's timer starts when the client fetches it (`GET /api/games/:id`), not when the previous answer is sent. Two modes differ: Triple Dare starts it when the stake is set, and Avalanche returns the next question with each answer because its clock never stops. Refreshing doesn't restart it. Answers past the limit plus 2 s grace score 0.
 - Each answer is a conditional update on the current question index, so replays and concurrent double submits get `409`. A unique `(session, question)` index on `questionAttempts` backs this up.
 - Malformed answers get `400` and don't use up the question. Sessions belong to their user, or to a guest via an anonymous httpOnly `br_guest` cookie; anyone else gets `404`.
 - Games prefer questions the player hasn't seen in their last 300 answers. Guests play fully but earn no XP or stats.
@@ -251,6 +265,7 @@ Scores feed overall, geography, general knowledge, mathematics, logic and visual
 | POST | `/api/games` | `{ mode, category?, difficulty? }` → new session (10 questions, fewer if the pool is small) |
 | GET | `/api/games/:id` | session state and the current question; starts its timer |
 | POST | `/api/games/:id/answers` | `{ index, answer }` → result, explanation, fun fact, next state |
+| POST | `/api/games/:id/dare` | Triple Dare only: `{ index, stake: 1, 2 or 3 }` → serves the question and starts its timer |
 | GET | `/api/games/:id/results` | totals, accuracy, time, XP, breakdowns, answer review |
 
 ## Progression (Phase 5)

@@ -6,8 +6,11 @@ import mongoose from 'mongoose';
 import { GameSession } from '../models/GameSession.js';
 import { GeneratedQuestion, QUESTION_TYPES } from '../models/GeneratedQuestion.js';
 import { QuestionAttempt } from '../models/QuestionAttempt.js';
-import { CATEGORIES, CATEGORY_SLUGS } from '../categories.js';
-import { DIFFICULTIES, GRACE_MS, MODES, QUESTIONS_PER_GAME, SESSION_MODES, UNLIMITED_LIVES, dailyNumber, today } from '../game/modes.js';
+import { CATEGORIES, CATEGORY_NAME, CATEGORY_SLUGS } from '../categories.js';
+import {
+  AVALANCHE_MS, AVALANCHE_SLIP_MS, DARE_LOSS, DIFFICULTIES, GRACE_MS, MODES, QUESTIONS_PER_GAME, SESSION_MODES, UNLIMITED_LIVES,
+  dailyNumber, today, yetiGap,
+} from '../game/modes.js';
 import { DailyChallenge } from '../models/DailyChallenge.js';
 import { evaluate, points } from '../game/scoring.js';
 import { finishGame } from '../game/finish.js';
@@ -49,22 +52,27 @@ async function loadSession(req, res) {
 const publicQuestion = (q, index) => ({
   id: String(q._id), index, type: q.type, prompt: q.prompt, unit: q.unit ?? null,
   options: q.options.map(({ id, label }) => ({ id, label })),
-  category: q.category, difficulty: q.difficulty, timeLimitSec: MODES[q.type].timeLimitSec,
+  category: q.category, categoryName: CATEGORY_NAME[q.category], difficulty: q.difficulty, timeLimitSec: MODES[q.type].timeLimitSec,
 });
 
 // serve=true hands out the current question and starts its timer (once). Answer responses
 // don't serve the next question, so its clock can't run while the player reads feedback.
 async function view(session, { serve = false } = {}) {
+  if (session.mode === 'DARE' && !session.stake) serve = false; // the dare comes before the question
   if (serve && session.status === 'active' && !session.servedAt) {
     session = (await GameSession.findOneAndUpdate(
       { _id: session._id, status: 'active', currentIndex: session.currentIndex, servedAt: null },
-      { $set: { servedAt: new Date() } },
+      { $set: { servedAt: new Date(), ...(session.mode === 'AVALANCHE' && !session.endsAt && { endsAt: new Date(Date.now() + AVALANCHE_MS) }) } },
       { returnDocument: 'after' }
     )) ?? (await GameSession.findById(session._id));
   }
   const q = serve && session.status === 'active' ? await GeneratedQuestion.findById(session.questionIds[session.currentIndex]).lean() : null;
+  // What a dare is about: enough to judge the risk, never the question itself.
+  const upNext = session.mode === 'DARE' && session.status === 'active' && !session.stake
+    ? await GeneratedQuestion.findById(session.questionIds[session.currentIndex], { _id: 0, category: 1, difficulty: 1, type: 1 }).lean() : null;
   return {
     id: String(session._id), mode: session.mode, modeName: SESSION_MODES[session.mode].name,
+    endless: Boolean(SESSION_MODES[session.mode].endless), upNext: upNext && { ...upNext, categoryName: CATEGORY_NAME[upNext.category] }, stake: session.stake ?? null, endsAt: session.endsAt ?? null,
     category: session.category ?? null, difficulty: session.difficulty ?? null,
     total: session.questionIds.length, index: session.currentIndex, score: session.score, streak: session.streak,
     status: session.status, question: q ? publicQuestion(q, session.currentIndex) : null, ...extras(session),
@@ -76,6 +84,7 @@ const livesLeft = (s) => (s.mode === 'UNLIMITED' ? UNLIMITED_LIVES - s.answers.f
 const extras = (s) => ({
   dailyDate: s.dailyDate ?? null, practiceDate: s.practiceDate ?? null,
   dailyNumber: dailyNumber(s.dailyDate ?? s.practiceDate), lives: livesLeft(s),
+  yetiGap: s.mode === 'YETI' ? yetiGap(s.answers) : null,
 });
 
 // shortcut: candidates are a random 2000 of the pool; raise or page if one selection outgrows that.
@@ -149,8 +158,13 @@ router.get('/modes', async (_req, res) => {
   });
 });
 
+const matchFor = ({ mode, category, difficulty }) => {
+  const type = MODES[mode] ? mode : SESSION_MODES[mode].types && { $in: SESSION_MODES[mode].types }; // undefined = every type
+  return { status: 'APPROVED', ...(type && { type }), ...(category && { category }), ...(difficulty && { difficulty }) };
+};
+
 const startSchema = z.object({
-  mode: z.enum([...QUESTION_TYPES, 'MIXED', 'UNLIMITED']),
+  mode: z.enum([...QUESTION_TYPES, 'MIXED', 'UNLIMITED', 'YETI', 'DARE', 'AVALANCHE']),
   category: z.string().refine((c) => CATEGORY_SLUGS.has(c), 'Unknown category').optional(),
   difficulty: z.enum(DIFFICULTIES).optional(),
 });
@@ -158,9 +172,7 @@ const startSchema = z.object({
 router.post('/', validate(startSchema), async (req, res) => {
   const who = owner(req, res, { create: true });
   const { mode, category, difficulty } = req.body;
-  // Mixed and Unlimited use every question type.
-  const match = { status: 'APPROVED', ...(MODES[mode] && { type: mode }), ...(category && { category }), ...(difficulty && { difficulty }) };
-  const picked = await pickQuestions(who, match, QUESTIONS_PER_GAME);
+  const picked = await pickQuestions(who, matchFor(req.body), QUESTIONS_PER_GAME);
   if (picked.length < QUESTIONS_PER_GAME) return res.status(409).json({ error: `This selection has fewer than ${QUESTIONS_PER_GAME} questions. Try another category or difficulty.` });
 
   const session = await GameSession.create({ ...who, mode, category, difficulty, questionIds: picked, servedAt: null });
@@ -248,6 +260,20 @@ router.get('/:id', async (req, res) => {
   if (session) res.json({ session: await view(session, { serve: true }) });
 });
 
+// Triple Dare: choose the stake for the current question before seeing it.
+router.post('/:id/dare', validate(z.object({ index: z.number().int().min(0), stake: z.union([z.literal(1), z.literal(2), z.literal(3)]) })), async (req, res) => {
+  const session = await loadSession(req, res);
+  if (!session) return;
+  const { index, stake } = req.body;
+  const updated = await GameSession.findOneAndUpdate(
+    { _id: session._id, mode: 'DARE', status: 'active', currentIndex: index, stake: null },
+    { $set: { stake } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) return res.status(409).json({ error: 'That dare is already set' });
+  res.json({ session: await view(updated, { serve: true }) });
+});
+
 function parseAnswer(q, answer) {
   if (answer === null) return { ok: true, value: null }; // timer ran out / skipped
   const ids = q.options.map((o) => o.id);
@@ -266,6 +292,9 @@ function parseAnswer(q, answer) {
   }
 }
 
+const finish = async (session, now) =>
+  finishGame(session, await GeneratedQuestion.find({ _id: { $in: session.questionIds } }, { category: 1 }).lean(), now);
+
 const answerSchema = z.object({ index: z.number().int().min(0), answer: z.unknown() });
 
 router.post('/:id/answers', validate(answerSchema), async (req, res) => {
@@ -281,20 +310,34 @@ router.post('/:id/answers', validate(answerSchema), async (req, res) => {
   if (!parsed.ok) return res.status(400).json({ error: 'Invalid answer for this question type' });
 
   const now = new Date();
+  if (session.mode === 'AVALANCHE' && (now - session.endsAt > GRACE_MS || (parsed.value === null && now >= session.endsAt))) {
+    // The minute is up: the question on screen doesn't count.
+    const ended = await GameSession.findOneAndUpdate(
+      { _id: session._id, status: 'active', currentIndex: idx },
+      { $set: { status: 'finished', finishedAt: now, servedAt: null } },
+      { returnDocument: 'after' }
+    );
+    if (!ended) return res.status(409).json({ error: 'That question was already answered' });
+    return res.json({ result: null, session: await view(await finish(ended, now)) });
+  }
   const timeLimitSec = MODES[q.type].timeLimitSec;
   const elapsedMs = now - session.servedAt;
   const timedOut = parsed.value === null || elapsedMs > timeLimitSec * 1000 + GRACE_MS;
   const ev = timedOut ? { correct: false, accuracy: 0 } : evaluate(q, parsed.value);
   const streak = ev.correct ? session.streak + 1 : 0;
   const pts = points({ difficulty: q.difficulty, accuracy: ev.accuracy, elapsedMs, timeLimitSec, streak, multiplier: SESSION_MODES[session.mode].multiplier });
+  if (session.mode === 'DARE' && session.stake > 1) {
+    pts.total = ev.correct ? pts.total * session.stake : Math.max(-session.score, pts.total - DARE_LOSS * (session.stake - 1)); // score never drops below 0
+  }
+  const answered = { questionId: q._id, answer: parsed.value, correct: ev.correct, accuracy: ev.accuracy, timedOut, elapsedMs, points: pts, ...(session.stake && { stake: session.stake }) };
   let last = idx === session.questionIds.length - 1;
   let refill = [];
-  if (session.mode === 'UNLIMITED') {
-    const wrong = session.answers.filter((a) => !a.correct).length + (ev.correct ? 0 : 1);
-    last = wrong >= UNLIMITED_LIVES;
+  const { endless } = SESSION_MODES[session.mode];
+  if (endless) {
+    const answers = [...session.answers, answered];
+    last = (session.mode === 'UNLIMITED' && answers.filter((a) => !a.correct).length >= UNLIMITED_LIVES) || (session.mode === 'YETI' && yetiGap(answers) === 0);
     if (!last && idx === session.questionIds.length - 1) {
-      const match = { status: 'APPROVED', ...(session.category && { category: session.category }), ...(session.difficulty && { difficulty: session.difficulty }) };
-      refill = await pickQuestions(owner(req, res), match, QUESTIONS_PER_GAME, session.questionIds);
+      refill = await pickQuestions(owner(req, res), matchFor(session), QUESTIONS_PER_GAME, session.questionIds);
       last = refill.length === 0; // pool exhausted: the run ends
     }
   }
@@ -304,13 +347,14 @@ router.post('/:id/answers', validate(answerSchema), async (req, res) => {
     { _id: session._id, status: 'active', currentIndex: idx },
     {
       $push: {
-        answers: { questionId: q._id, answer: parsed.value, correct: ev.correct, accuracy: ev.accuracy, timedOut, elapsedMs, points: pts },
+        answers: answered,
         ...(refill.length && { questionIds: { $each: refill } }),
       },
       $inc: { currentIndex: 1, score: pts.total },
       $set: {
-        streak, servedAt: null, ...(last && { status: 'finished', finishedAt: now }),
-        ...(session.mode === 'UNLIMITED' && { expiresAt: new Date(now.getTime() + 3600_000) }), // long runs stay alive while played
+        streak, servedAt: null, stake: null, ...(last && { status: 'finished', finishedAt: now }),
+        ...(endless && { expiresAt: new Date(now.getTime() + 3600_000) }), // long runs stay alive while played
+        ...(session.mode === 'AVALANCHE' && !ev.correct && { endsAt: new Date(session.endsAt - AVALANCHE_SLIP_MS) }),
       },
       $max: { bestStreak: streak },
     },
@@ -323,10 +367,7 @@ router.post('/:id/answers', validate(answerSchema), async (req, res) => {
     category: q.category, difficulty: q.difficulty, correct: ev.correct, accuracy: ev.accuracy, points: pts.total, elapsedMs, timedOut,
   });
 
-  if (last) {
-    const questions = await GeneratedQuestion.find({ _id: { $in: updated.questionIds } }, { category: 1 }).lean();
-    updated = await finishGame(updated, questions, now);
-  }
+  if (last) updated = await finish(updated, now);
 
   res.json({
     result: {
@@ -334,7 +375,7 @@ router.post('/:id/answers', validate(answerSchema), async (req, res) => {
       yourAnswer: parsed.value, correctAnswer: q.answer, unit: q.unit ?? null,
       explanation: q.explanation, funFact: q.funFact ?? null, sourceUrls: q.sourceUrls, attribution: q.attribution,
     },
-    session: await view(updated),
+    session: await view(updated, { serve: session.mode === 'AVALANCHE' }), // the avalanche doesn't wait: the next question comes straight away
   });
 });
 

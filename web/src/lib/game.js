@@ -1,4 +1,4 @@
-import { ArrowUpDown, Atom, Brain, BrainCircuit, CheckCircle2, Cpu, Eye, Globe2, HeartPulse, Landmark, ListOrdered, ListChecks, Medal, Mountain, Orbit, PawPrint, Ruler, Scale, Shuffle, Sigma, Target, Trophy, Lightbulb, Users } from "lucide-react";
+import { ArrowUpDown, Atom, Brain, BrainCircuit, CheckCircle2, Cpu, Dices, Eye, Footprints, Globe2, HeartPulse, Landmark, ListOrdered, ListChecks, Medal, Mountain, MountainSnow, Orbit, PawPrint, Ruler, Scale, Shuffle, Sigma, Target, Trophy, Lightbulb, Users } from "lucide-react";
 
 export const MODE_META = {
   MIXED: { icon: Shuffle, blurb: "Every format, every field: football to psychology in ten questions.", accent: "from-yellow-400 to-rose-500" },
@@ -7,7 +7,16 @@ export const MODE_META = {
   TRUE_FALSE: { icon: CheckCircle2, blurb: "Fact or fiction? Decide fast.", accent: "from-emerald-500 to-teal-600" },
   RANKING: { icon: ListOrdered, blurb: "Put four in the right order. Partial credit counts.", accent: "from-orange-500 to-amber-600" },
   ESTIMATION: { icon: Target, blurb: "Guess the number. The closer, the more points.", accent: "from-pink-500 to-rose-600" },
+  YETI: { icon: Footprints, blurb: "It's right behind you. Fast answers keep you ahead, mistakes let it catch up.", accent: "from-cyan-400 to-indigo-600" },
+  DARE: { icon: Dices, blurb: "See the topic, place your bet, then face the question.", accent: "from-fuchsia-500 to-orange-500" },
+  AVALANCHE: { icon: MountainSnow, blurb: "60 seconds of snap calls. Every slip costs 3 seconds.", accent: "from-sky-300 to-blue-700", types: ["TRUE_FALSE", "HIGHER_LOWER"] },
 };
+export const NEW_MODES = [
+  { id: "YETI", name: "Yeti Chase", pace: "endless" },
+  { id: "DARE", name: "Triple Dare", pace: "10 rounds" },
+  { id: "AVALANCHE", name: "Avalanche", pace: "one minute" },
+];
+export const FORMAT_NAME = { HIGHER_LOWER: "Higher or Lower", MULTIPLE_CHOICE: "Multiple Choice", TRUE_FALSE: "True or False", RANKING: "Ranking", ESTIMATION: "Closest Wins" };
 
 // Pack art for each category.
 export const CATEGORY_META = {
@@ -46,6 +55,9 @@ export const UNIT_LABEL = {
   years: "years", pct: "%", per1000: "per 1,000 births", births: "births per woman", perkm2: "people per km²",
   ly: "light-years", earthRadii: "× Earth",
 };
+
+// Triple Dare can take points away.
+export const signedPoints = (n) => (n < 0 ? `−${-n}` : `+${n}`);
 
 export const formatNumber = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
 

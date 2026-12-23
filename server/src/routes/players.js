@@ -4,11 +4,10 @@ import { PlayerStats } from '../models/PlayerStats.js';
 import { GameSession } from '../models/GameSession.js';
 import { Achievement, UserAchievement } from '../models/Achievement.js';
 import { SESSION_MODES, today } from '../game/modes.js';
-import { CATEGORIES } from '../categories.js';
+import { CATEGORY_NAME } from '../categories.js';
 import { xpForLevel } from '../game/scoring.js';
 
 const router = Router();
-const CATEGORY_NAME = Object.fromEntries(CATEGORIES.map((c) => [c.slug, c.name]));
 const rate = (b) => (b?.answered ? b.correct / b.answered : null);
 
 // Public profile: no email or private fields. Game history shows scores only.

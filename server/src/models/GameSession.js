@@ -5,7 +5,7 @@ const gameSessionSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
     guestId: { type: String, index: true },
-    mode: { type: String, enum: [...QUESTION_TYPES, 'MIXED', 'DAILY', 'UNLIMITED'], required: true },
+    mode: { type: String, enum: [...QUESTION_TYPES, 'MIXED', 'DAILY', 'UNLIMITED', 'YETI', 'DARE', 'AVALANCHE'], required: true },
     dailyDate: String, // set for today's ranked daily challenge
     practiceDate: String, // set when replaying a past daily from the archive: no XP, stats or ranking
     category: String,
@@ -13,6 +13,8 @@ const gameSessionSchema = new mongoose.Schema(
     questionIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'GeneratedQuestion' }],
     currentIndex: { type: Number, default: 0 },
     servedAt: { type: Date, default: null }, // when the current question was shown (server clock); null = not yet shown
+    endsAt: Date, // Avalanche: when the whole run ends; set when the first question is shown
+    stake: { type: Number, default: null }, // Triple Dare: 1-3 for the current question; null = not chosen yet
     answers: [
       {
         _id: false,
@@ -22,6 +24,7 @@ const gameSessionSchema = new mongoose.Schema(
         accuracy: Number,
         timedOut: Boolean,
         elapsedMs: Number,
+        stake: Number,
         points: { base: Number, speed: Number, streakBonus: Number, total: Number },
       },
     ],

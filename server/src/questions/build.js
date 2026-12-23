@@ -11,6 +11,7 @@ const SUFFIX = {
   per1000: ' per thousand live births', births: ' births per woman', perkm2: ' people per km²',
   ly: ' light-years', earthRadii: ' times the width of Earth',
 };
+const capital = (s) => s[0].toUpperCase() + s.slice(1);
 export const formatValue = (v, unit) => `${num(v)}${SUFFIX[unit] ?? ''}`;
 export const yearOf = (f) => (f.validFrom ? new Date(f.validFrom).getUTCFullYear() : null);
 
@@ -18,7 +19,10 @@ const sized = (noun) => ({
   kind: 'number',
   comparative: { max: 'larger', min: 'smaller' },
   superlative: { max: 'largest', min: 'smallest' },
-  hl: (c, y) => `Which ${y ? 'had' : 'has'} the ${c} ${noun}${y ? ` in ${y}` : ''}?`,
+  hl: [
+    (c, y) => `Which ${y ? 'had' : 'has'} the ${c} ${noun}${y ? ` in ${y}` : ''}?`,
+    (c, y) => `Side by side: which one ${y ? 'had' : 'has'} the ${c} ${noun}${y ? ` in ${y}` : ''}?`,
+  ],
   mc: (s, y) => `Which of these ${y ? 'had' : 'has'} the ${s} ${noun}${y ? ` in ${y}` : ''}?`,
   rank: (s, l, y) => `Rank these from ${s} to ${l} ${noun}${y ? ` (${y})` : ''}.`,
   claim: (a, c, b, y) => `${a} ${y ? 'had' : 'has'} a ${c} ${noun} than ${b}${y ? ` in ${y}` : ''}.`,
@@ -30,7 +34,7 @@ const indicator = (noun, { ask, state, margin = 0.08 }) => ({
   kind: 'number', margin, timeSeries: true,
   comparative: { max: 'higher', min: 'lower' },
   superlative: { max: 'highest', min: 'lowest' },
-  hl: (c, y) => `Which had the ${c} ${noun} in ${y}?`,
+  hl: [(c, y) => `Which had the ${c} ${noun} in ${y}?`, (c, y) => `Look back to ${y}: which had the ${c} ${noun}?`],
   mc: (s, y) => `Which of these had the ${s} ${noun} in ${y}?`,
   rank: (s, l, y) => `Rank these from ${s} to ${l} ${noun} (${y}).`,
   claim: (a, c, b, y) => `${a} had a ${c} ${noun} than ${b} in ${y}.`,
@@ -41,6 +45,22 @@ const toFrom = (word) => (/^(closer|nearest)$/.test(word) ? 'to' : 'from'); // "
 
 // Fact -> answer questions. level: difficulty of the multiple-choice version (true/false is a step easier).
 const EASIER = { expert: 'hard', hard: 'medium', medium: 'easy', easy: 'easy' };
+// ask and hl may be a list of wordings; spec.variant picks one (missing = the first).
+const say = (wording, variant = 0) => (Array.isArray(wording) ? wording[variant % wording.length] : wording);
+export const wordings = (predicate) => Math.max(...['ask', 'hl'].map((k) => [PREDICATES[predicate][k]].flat().length));
+// "The Amazon River", but "Yangtze".
+const river = (name) => (/ River$/.test(name) ? `the ${name}` : name);
+// Wikidata files battles under a war or one campaign of it, so one name covers both: "Eastern Front" and
+// "World War II" must never be offered as different answers.
+const WARS = [
+  [/^Eastern Front$/, 'World War II'],
+  [/Coalition$|^French Revolutionary Wars$|^Napoleonic Wars$|^French invasion of Russia$/, 'French Revolutionary and Napoleonic Wars'],
+  [/Persian invasion of Greece$/, 'Greco-Persian Wars'],
+  [/^(Byzantine|Hungarian)–Ottoman|^Ottoman/, 'Ottoman wars'],
+  [/^Muslim conquest of the Levant$/, 'Arab–Byzantine wars'],
+];
+const theWar = (name) => (/^(World War|Caesar)/.test(name) ? name : `the ${name}`);
+const war = (name) => WARS.find(([re]) => re.test(name))?.[1] ?? name;
 const entity = (level, ask, assert, state, extra = {}) => ({ kind: 'entity', level, ask, assert, state, ...extra });
 
 export const PREDICATES = {
@@ -83,9 +103,9 @@ export const PREDICATES = {
     hl: (c) => `Which river is ${c}?`,
     mc: (s) => `Which of these rivers is the ${s}?`,
     rank: (s, l) => `Rank these rivers from ${s} to ${l}.`,
-    claim: (a, c, b) => `${a} is ${c} than ${b}.`,
-    ask: (s) => `How long is ${s}, in kilometres?`,
-    state: (f) => `${f.subject} is ${formatValue(f.numericalValue, f.unit)} long`,
+    claim: (a, c, b) => `${capital(river(a))} is ${c} than ${river(b)}.`,
+    ask: (s) => `How long is ${river(s)}, in kilometres?`,
+    state: (f) => `${capital(river(f.subject))} is ${formatValue(f.numericalValue, f.unit)} long`,
   },
   orbitalPeriod: {
     kind: 'number', margin: 0.1,
@@ -105,9 +125,9 @@ export const PREDICATES = {
     hl: (c) => `Which element has the ${c} atomic number?`,
     mc: (s) => `Which of these elements has the ${s} atomic number?`,
     rank: (s, l) => `Rank these elements from ${s} to ${l} atomic number.`,
-    claim: (a, c, b) => `${a} has a ${c} atomic number than ${b}.`,
+    claim: (a, c, b) => `${capital(a)} has a ${c} atomic number than ${b}.`,
     ask: (s) => `What is the atomic number of ${s}?`,
-    state: (f) => `${f.subject} has atomic number ${formatValue(f.numericalValue, f.unit)}`,
+    state: (f) => `${capital(f.subject)} has atomic number ${formatValue(f.numericalValue, f.unit)}`,
   },
   yearLength: {
     kind: 'number', margin: 0.1,
@@ -144,74 +164,77 @@ export const PREDICATES = {
   },
   capital: {
     kind: 'entity',
-    ask: (s) => `What is the capital of ${s}?`,
+    ask: [(s) => `What is the capital of ${s}?`, (s) => `Which city is the capital of ${s}?`, (s) => `You land in ${s} and head for the capital. Which city is it?`],
     assert: (o, s) => `${o} is the capital of ${s}.`,
     state: (f) => `The capital of ${f.subject} is ${f.object}`,
   },
   currency: {
     kind: 'entity',
-    ask: (s) => `What is the official currency of ${s}?`,
-    assert: (o, s) => `The ${o} is the official currency of ${s}.`,
+    // "Zambian Kwacha" would give Zambia away, so options show only the money's own name.
+    label: (o) => (/sterling/.test(o) ? 'pound' : o.split(' ').at(-1).toLowerCase()),
+    ask: [(s) => `What is the official currency of ${s}?`, (s) => `You're paying in cash in ${s}. What do you hand over?`, (s) => `Prices in the shops of ${s} are written in which currency?`],
+    assert: (o, s) => `The official currency of ${s} is the ${o}.`,
     state: (f) => `The official currency of ${f.subject} is the ${f.object}`,
   },
   locatedIn: {
     kind: 'entity',
-    ask: (s) => `In which country is the World Heritage Site ${s}?`,
+    ask: [(s) => `In which country is the World Heritage Site ${s}?`, (s) => `Which country would you visit to see this World Heritage Site: ${s}?`, (s) => `${s} is a World Heritage Site. Where is it?`],
     assert: (o, s) => `The World Heritage Site ${s} is in ${o}.`,
     state: (f) => `${f.subject} is a World Heritage Site in ${f.object}`,
   },
   redListStatus: {
     kind: 'entity',
-    ask: (s) => `What is the IUCN Red List status of the ${s}?`,
+    ask: [(s) => `What is the IUCN Red List status of the ${s}?`, (s) => `How at risk is the ${s}, according to the IUCN Red List?`],
     assert: (o, s) => `The ${s} is listed as "${o}" on the IUCN Red List.`,
     state: (f) => `The ${f.subject} is listed as "${f.object}" on the IUCN Red List`,
   },
   winner: entity('medium',
-    (s) => `Football fans, think back: who lifted the trophy at the ${s}?`,
+    [(s) => `Football fans, think back: who lifted the trophy at the ${s}?`, (s) => `Which team won the ${s}?`, (s) => `Who were the champions of the ${s}?`],
     (o, s) => `${o} won the ${s}.`,
     (f) => `${f.object} won the ${f.subject}`),
   hostCity: entity('medium',
-    (s) => `The Olympic flame was lit for the ${s}. Which city was the host?`,
+    [(s) => `The Olympic flame was lit for the ${s}. Which city was the host?`, (s) => `Which city hosted the ${s}?`, (s) => `Where in the world were the ${s} held?`],
     (o, s) => `${o} hosted the ${s}.`,
     (f) => `${f.object} hosted the ${f.subject}`),
   sport: entity('easy',
-    (s) => `${s} became a household name in which sport?`,
+    [(s) => `${s} became a household name in which sport?`, (s) => `Which sport made ${s} famous?`, (s) => `What is ${s}'s sport?`],
     (o, s) => `${s} made their name in ${o}.`,
-    (f) => `${f.subject} is famous for ${f.object}`),
+    (f) => `${f.subject} is famous for ${f.object}`,
+    { label: (o) => ({ 'auto racing': 'motor racing', 'Formula One': 'motor racing', 'competitive swimming': 'swimming', 'association football': 'football' })[o] ?? o, not: ['wd:Q5912', 'wd:Q36591', 'wd:Q37327', 'wd:Q23505', 'wd:Q169963'] }), // famous, but not for sport: Duchamp, Nabokov, Beckett, Bush, Statham
   developer: entity('medium',
-    (s) => `Who is behind ${s}? Pick the developer.`,
+    [(s) => `Who is behind ${s}? Pick the developer.`, (s) => `Who developed ${s}?`, (s) => `${s} was created by which developer?`],
     (o, s) => `${s} was developed by ${o}.`,
     (f) => `${f.subject} was developed by ${f.object}`),
   author: entity('medium',
-    (s) => `Bookworm check: who wrote "${s}"?`,
+    [(s) => `Bookworm check: who wrote "${s}"?`, (s) => `Who is the author of "${s}"?`, (s) => `Whose name is on the cover of "${s}"?`],
     (o, s) => `"${s}" was written by ${o}.`,
     (f) => `"${f.subject}" was written by ${f.object}`),
   director: entity('medium',
-    (s) => `Lights, camera, action! Who directed "${s}"?`,
+    [(s) => `Lights, camera, action! Who directed "${s}"?`, (s) => `Who sat in the director's chair for "${s}"?`, (s) => `"${s}" is the work of which director?`],
     (o, s) => `"${s}" was directed by ${o}.`,
     (f) => `"${f.subject}" was directed by ${f.object}`),
   headquarters: entity('hard',
-    (s) => `If you wanted to visit the headquarters of ${s}, which city would you travel to?`,
+    [(s) => `If you wanted to visit the headquarters of ${s}, which city would you travel to?`, (s) => `${s}: in which city are its headquarters?`],
     (o, s) => `${s} has its headquarters in ${o}.`,
     (f) => `${f.subject} has its headquarters in ${f.object}`),
   highestPoint: entity('hard',
-    (s) => `Climbers, this one's for you: what is the highest point in ${s}?`,
+    [(s) => `Climbers, this one's for you: what is the highest point in ${s}?`, (s) => `What is the highest point in ${s}?`, (s) => `You can't climb any higher in ${s}. Where are you standing?`],
     (o, s) => `${o} is the highest point in ${s}.`,
     (f) => `The highest point in ${f.subject} is ${f.object}`),
   continent: entity('easy',
-    (s) => `Spin the globe: on which continent will you find ${s}?`,
+    [(s) => `Spin the globe: on which continent will you find ${s}?`, (s) => `Which continent is ${s} on?`],
     (o, s) => `${s} is in ${o}.`,
     (f) => `${f.subject} is in ${f.object}`),
   partOfConflict: entity('expert',
-    (s) => `History buffs: the ${s} was fought as part of which conflict?`,
-    (o, s) => `The ${s} was part of the ${o}.`,
-    (f) => `The ${f.subject} was part of the ${f.object}`),
+    [(s) => `History buffs: the ${s} was fought as part of which conflict?`, (s) => `Which war does the ${s} belong to?`, (s) => `The ${s} was a clash in which conflict?`],
+    (o, s) => `The ${s} was part of ${theWar(o)}.`,
+    (f) => `The ${f.subject} was part of ${theWar(f.object)}`, { label: war }),
   symbol: entity('medium',
-    (s) => `On the periodic table, which symbol stands for ${s}?`,
+    [(s) => `On the periodic table, which symbol stands for ${s}?`, (s) => `What is the chemical symbol for ${s}?`, (s) => `Which symbol do chemists write for ${s}?`],
     (o, s) => `${o} is the chemical symbol for ${s}.`,
     (f) => `The chemical symbol for ${f.subject} is ${f.object}`),
   meaning: entity('medium',
-    (s) => `You've probably experienced it: what does the "${s}" describe?`,
+    [(s) => `You've probably experienced it: what does the "${s}" describe?`, (s) => `Psychologists talk about the "${s}". What is it?`],
     (o, s) => `The "${s}" describes this: ${o}.`,
     (f) => `The "${f.subject}" describes this: ${f.object}`),
   lifeExpectancy: indicator('life expectancy at birth', {
@@ -249,6 +272,17 @@ export const PREDICATES = {
 const LETTERS = 'abcdefgh';
 const flip = { max: 'min', min: 'max' };
 
+// What players see as the answer: usually the fact's object, sometimes a shorter or shared name for it.
+export const objectLabel = (f) => PREDICATES[f.predicate].label?.(f.object) ?? f.object;
+// Explanations use the full name, unless the options show a different one.
+const state = (p, f) => p.state(f.object.toLowerCase().includes(objectLabel(f).toLowerCase()) ? f : { ...f, object: objectLabel(f) });
+export const sameObject = (a, b) => a.objectId === b.objectId || objectLabel(a) === objectLabel(b);
+// "Mexico" / "Mexico City", "Tunisia" / "Tunis": the question would answer itself.
+const givesAway = (subject, object) => {
+  const words = (s) => s.toLowerCase().match(/\p{L}{4,}/gu) ?? [];
+  return words(subject).some((a) => words(object).some((b) => a.startsWith(b) || b.startsWith(a)));
+};
+
 function difficultyFromRatio(sortedValues) {
   let min = Infinity;
   for (let i = 1; i < sortedValues.length; i++) {
@@ -273,6 +307,7 @@ export function buildQuestion(spec, facts) {
     return f;
   };
   const list = spec.factIds.map(get);
+  if (p.not?.includes(list[0].subjectKey)) throw new QuestionError(`${list[0].subject} is not used for ${spec.predicate}`);
   if (new Set(spec.factIds).size !== spec.factIds.length && spec.mode !== 'entity-claim') throw new QuestionError('Repeated fact');
   for (const f of list) if (f.predicate !== spec.predicate) throw new QuestionError(`Fact ${f.factId} is not about ${spec.predicate}`);
 
@@ -283,26 +318,28 @@ export function buildQuestion(spec, facts) {
   if (spec.mode === 'entity-mc') {
     const subject = list[0];
     const order = spec.optionOrder.map(get);
-    if (new Set(order.map((f) => f.objectId)).size !== order.length) throw new QuestionError('Two options share the same answer');
-    const options = order.map((f, i) => ({ id: LETTERS[i], label: f.object }));
+    if (order.some((f, i) => order.slice(0, i).some((g) => sameObject(f, g)))) throw new QuestionError('Two options share the same answer');
+    const options = order.map((f, i) => ({ id: LETTERS[i], label: objectLabel(f) }));
     const correct = order.findIndex((f) => f.objectId === subject.objectId);
+    if (givesAway(subject.subject, objectLabel(subject))) throw new QuestionError('The question names its own answer');
     if (correct < 0) throw new QuestionError('Correct answer missing from options');
     out = {
       options, answer: LETTERS[correct], difficulty: p.level ?? 'medium',
-      prompt: p.ask(subject.subject), explanation: `${p.state(subject)}.`,
-      mention: [subject.object], noLeak: [subject.object], subjects: [subject.subject],
+      prompt: say(p.ask, spec.variant)(subject.subject), explanation: `${state(p, subject)}.`,
+      mention: [objectLabel(subject)], noLeak: [objectLabel(subject)], subjects: [subject.subject],
       promptMustInclude: [subject.subject],
     };
   } else if (spec.mode === 'entity-claim') {
     const [subject, claim] = list;
-    const answer = subject.objectId === claim.objectId;
-    const prompt = p.assert(claim.object, subject.subject);
-    const must = [claim.object, subject.subject];
+    const answer = sameObject(subject, claim);
+    if (answer && givesAway(subject.subject, objectLabel(claim))) throw new QuestionError('The claim gives itself away');
+    const prompt = capital(p.assert(objectLabel(claim), subject.subject));
+    const must = [objectLabel(claim), subject.subject];
     out = {
       options: [], answer, difficulty: p.level ? EASIER[p.level] : 'easy', prompt,
-      explanation: answer ? `True. ${p.state(subject)}.` : `False. ${p.state(claim)}. ${p.state(subject)}.`,
+      explanation: answer ? `True. ${state(p, subject)}.` : `False. ${state(p, claim)}. ${state(p, subject)}.`,
       // claim.subject too: a false claim's explanation names it, e.g. the 1962 World Cup.
-      mention: [subject.object], noLeak: [], subjects: [subject.subject, claim.subject],
+      mention: [objectLabel(subject)], noLeak: [], subjects: [subject.subject, claim.subject],
       promptMustInclude: must, promptOrder: [...must].sort((a, b) => prompt.indexOf(a) - prompt.indexOf(b)),
     };
   } else if (spec.mode === 'compare' || spec.mode === 'compare-claim') {
@@ -341,7 +378,7 @@ export function buildQuestion(spec, facts) {
         promptMustInclude: withYear([p.superlative[dir], p.superlative[flip[dir]]]), promptOrder: [p.superlative[dir], p.superlative[flip[dir]]],
       };
     } else {
-      const prompt = list.length === 2 ? p.hl(p.comparative[dir], year) : p.mc(p.superlative[dir], year);
+      const prompt = list.length === 2 ? say(p.hl, spec.variant)(p.comparative[dir], year) : p.mc(p.superlative[dir], year);
       const word = list.length === 2 ? p.comparative[dir] : p.superlative[dir];
       out = { options, answer: idOf(sorted[0]), difficulty, prompt, explanation, mention: [sorted[0].subject], noLeak: [], subjects, promptMustInclude: withYear([word]) };
     }

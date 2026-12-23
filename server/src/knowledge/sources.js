@@ -125,22 +125,22 @@ export const SOURCE_DEFINITIONS = [
   {
     ...wikidata,
     sourceId: 'wikidata-lakes',
-    name: 'Wikidata: lakes of 5,000 km² or more',
+    name: 'Wikidata: well-known lakes of 1,000 km² or more',
     category: 'nature-animals',
     subcategory: 'lakes',
     subjectType: 'lake',
     frequencyHours: 720,
-    params: { selector: '?item wdt:P31/wdt:P279* wd:Q23397; p:P2046/psn:P2046/wikibase:quantityAmount ?a. FILTER(?a >= 5e9)', predicates: ['area'] },
+    params: { selector: '?item wdt:P31/wdt:P279* wd:Q23397; wikibase:sitelinks ?links; p:P2046/psn:P2046/wikibase:quantityAmount ?a. FILTER(?a >= 1e9 && ?links >= 45)', predicates: ['area'] },
   },
   {
     ...wikidata,
     sourceId: 'wikidata-skyscrapers',
-    name: 'Wikidata: skyscrapers of 300 m or more',
+    name: 'Wikidata: well-known skyscrapers of 200 m or more',
     category: 'world-records',
     subcategory: 'buildings',
     subjectType: 'building',
     frequencyHours: 720,
-    params: { selector: '?item wdt:P31 wd:Q11303; p:P2048/psn:P2048/wikibase:quantityAmount ?h. FILTER(?h >= 300)', predicates: ['height'] },
+    params: { selector: '?item wdt:P31 wd:Q11303; wikibase:sitelinks ?links; p:P2048/psn:P2048/wikibase:quantityAmount ?h. FILTER(?h >= 200 && ?links >= 12)', predicates: ['height'] },
   },
   {
     ...wikidata,
@@ -161,7 +161,7 @@ export const SOURCE_DEFINITIONS = [
     sourceId: 'wikidata-world-cup-winners',
     name: 'Wikidata: FIFA World Cup winners',
     category: 'sports', subcategory: 'football', subjectType: 'world-cup', frequencyHours: 720,
-    params: { selector: '?item wdt:P3450 wd:Q19317.', predicates: ['winner'], valueLabelStrip: " men's national (association )?football team$" },
+    params: { selector: '?item wdt:P3450 wd:Q19317.', predicates: ['winner'], valueLabelStrip: " (men's )?national (association )?football team$" },
   },
   {
     ...wikidata,
@@ -193,7 +193,7 @@ export const SOURCE_DEFINITIONS = [
     sourceId: 'wikidata-famous-battles',
     name: 'Wikidata: famous battles and the wars they belong to',
     category: 'history-culture', subcategory: 'battles', subjectType: 'battle', frequencyHours: 720,
-    params: { selector: '?item wdt:P31 wd:Q178561; wikibase:sitelinks ?l. FILTER(?l >= 60) ?value wdt:P31/wdt:P279* wd:Q198.', predicates: ['partOfConflict'] },
+    params: { selector: '?item wdt:P31 wd:Q178561; wikibase:sitelinks ?l. FILTER(?l >= 45) ?value wdt:P31/wdt:P279* wd:Q198.', predicates: ['partOfConflict'] },
   },
   // ---- General knowledge ----
   {
@@ -202,14 +202,14 @@ export const SOURCE_DEFINITIONS = [
     name: 'Wikidata: famous books and their authors',
     category: 'general-knowledge', subcategory: 'books', subjectType: 'book', frequencyHours: 720,
     // Since 1600, to skip religious and traditional texts whose authorship is disputed.
-    params: { selector: '{ SELECT ?item WHERE { ?item wdt:P31 wd:Q7725634; wikibase:sitelinks ?l. FILTER(?l >= 70) ?item wdt:P577 ?d. FILTER(YEAR(?d) >= 1600) } } hint:Prior hint:runFirst true.', predicates: ['author'] },
+    params: { selector: '{ SELECT ?item WHERE { ?item wdt:P31 wd:Q7725634; wikibase:sitelinks ?l. FILTER(?l >= 55) ?item wdt:P577 ?d. FILTER(YEAR(?d) >= 1600) } } hint:Prior hint:runFirst true.', predicates: ['author'] },
   },
   {
     ...wikidata,
     sourceId: 'wikidata-famous-films',
     name: 'Wikidata: famous films and their directors',
     category: 'general-knowledge', subcategory: 'cinema', subjectType: 'film', frequencyHours: 720,
-    params: { selector: '{ SELECT ?item WHERE { ?item wdt:P31 wd:Q11424; wikibase:sitelinks ?l. FILTER(?l >= 90) } } hint:Prior hint:runFirst true.', predicates: ['director'] },
+    params: { selector: '{ SELECT ?item WHERE { ?item wdt:P31 wd:Q11424; wikibase:sitelinks ?l. FILTER(?l >= 65) } } hint:Prior hint:runFirst true.', predicates: ['director'] },
   },
   // ---- Politics and international organisations ----
   {
