@@ -259,6 +259,7 @@ function BouncingBrain({ reaction }) {
   const current = reaction && reaction.key !== played ? reaction : null;
   const box = useRef(null);
   const squash = useRef(null);
+  const bubbles = useRef(null);
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return; // stays put at its start spot
@@ -267,14 +268,36 @@ function BouncingBrain({ reaction }) {
     let x = window.innerWidth * 0.08, y = window.innerHeight * 0.3;
     let vx = BRAIN_SPEED, vy = BRAIN_SPEED * 0.75;
     let last = performance.now(), frame = 0;
-    const hit = (scale) => squash.current?.animate([{ transform: scale }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+    // A wall hit squashes the brain and puffs bubbles from the contact point (cx, cy), away from the wall (nx, ny).
+    const hit = (scale, cx, cy, nx, ny) => {
+      squash.current?.animate([{ transform: scale }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+      for (let i = 0; i < 6; i++) {
+        const b = document.createElement("span");
+        const r = 5 + Math.random() * 9;
+        b.className = "absolute rounded-full border-2 border-[#a07a4f] bg-[#5e4126]/55 shadow-[0_0_6px_rgb(120_85_50/0.7)]"; // muddy brown
+        Object.assign(b.style, { left: `${cx - r}px`, top: `${cy - r}px`, width: `${2 * r}px`, height: `${2 * r}px` });
+        bubbles.current?.append(b);
+        const dx = nx * (20 + Math.random() * 50) + (Math.random() - 0.5) * 40;
+        const dy = ny * (20 + Math.random() * 50) - 30 - Math.random() * 60; // bubbles drift upwards
+        b.animate([{ transform: "translate(0, 0) scale(0.4)", opacity: 0.9 }, { transform: `translate(${dx}px, ${dy}px) scale(1.1)`, opacity: 0 }],
+          { duration: 700 + Math.random() * 500, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }).onfinish = () => b.remove();
+      }
+    };
     const step = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000); // a background tab resumes without a jump
       last = now;
       const maxX = window.innerWidth - size, maxY = window.innerHeight - size;
       x += vx * dt; y += vy * dt;
-      if (x <= 0 || x >= maxX) { x = Math.max(0, Math.min(maxX, x)); vx = -vx; hit("scale(0.7, 1.2)"); }
-      if (y <= 0 || y >= maxY) { y = Math.max(0, Math.min(maxY, y)); vy = -vy; hit("scale(1.2, 0.7)"); }
+      if (x <= 0 || x >= maxX) {
+        const left = x <= 0;
+        x = Math.max(0, Math.min(maxX, x)); vx = -vx;
+        hit("scale(0.7, 1.2)", left ? 0 : maxX + size, y + size / 2, left ? 1 : -1, 0);
+      }
+      if (y <= 0 || y >= maxY) {
+        const top = y <= 0;
+        y = Math.max(0, Math.min(maxY, y)); vy = -vy;
+        hit("scale(1.2, 0.7)", x + size / 2, top ? 0 : maxY + size, 0, top ? 1 : -1);
+      }
       el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
       frame = requestAnimationFrame(step);
     };
@@ -283,6 +306,8 @@ function BouncingBrain({ reaction }) {
   }, []);
 
   return (
+    <>
+    <div ref={bubbles} aria-hidden className="pointer-events-none fixed inset-0 z-0 overflow-hidden" />
     <div ref={box} aria-hidden className="pointer-events-none fixed left-0 top-0 z-0 will-change-transform" style={{ transform: "translate3d(8vw, 30vh, 0)" }}>
       <div ref={squash}>
         {/* Remounted per reaction so its animation restarts; the swim loop never ends, so only reactions call setPlayed. */}
@@ -292,6 +317,7 @@ function BouncingBrain({ reaction }) {
           style={{ imageRendering: "pixelated" }} />
       </div>
     </div>
+    </>
   );
 }
 

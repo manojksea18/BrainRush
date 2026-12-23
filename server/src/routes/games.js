@@ -59,6 +59,9 @@ const publicQuestion = (q, index) => ({
 // don't serve the next question, so its clock can't run while the player reads feedback.
 async function view(session, { serve = false } = {}) {
   if (session.mode === 'DARE' && !session.stake) serve = false; // the dare comes before the question
+  // Starting the timer and loading the question run in parallel: one database round trip instead of two.
+  const questionId = serve && session.status === 'active' ? session.questionIds[session.currentIndex] : null;
+  const loading = questionId ? GeneratedQuestion.findById(questionId).lean() : null;
   if (serve && session.status === 'active' && !session.servedAt) {
     session = (await GameSession.findOneAndUpdate(
       { _id: session._id, status: 'active', currentIndex: session.currentIndex, servedAt: null },
@@ -66,7 +69,10 @@ async function view(session, { serve = false } = {}) {
       { returnDocument: 'after' }
     )) ?? (await GameSession.findById(session._id));
   }
-  const q = serve && session.status === 'active' ? await GeneratedQuestion.findById(session.questionIds[session.currentIndex]).lean() : null;
+  // A concurrent answer may have moved the game on meanwhile: only show the question if it is still current.
+  const fetched = await loading;
+  const q = fetched && session.status === 'active' && String(session.questionIds[session.currentIndex]) === String(questionId) ? fetched
+    : serve && session.status === 'active' ? await GeneratedQuestion.findById(session.questionIds[session.currentIndex]).lean() : null;
   // What a dare is about: enough to judge the risk, never the question itself.
   const upNext = session.mode === 'DARE' && session.status === 'active' && !session.stake
     ? await GeneratedQuestion.findById(session.questionIds[session.currentIndex], { _id: 0, category: 1, difficulty: 1, type: 1 }).lean() : null;
@@ -89,7 +95,7 @@ const extras = (s) => ({
 
 // shortcut: candidates are a random 2000 of the pool; raise or page if one selection outgrows that.
 const sampleOf = (match, avoid) => GeneratedQuestion.aggregate([
-  { $match: { ...match, ...NOT_TOO_BASIC, _id: { $nin: avoid } } }, { $sample: { size: 2000 } }, { $project: { category: 1, factIds: 1, predicate: 1 } },
+  { $match: { ...match, ...NOT_TOO_BASIC, _id: { $nin: avoid } } }, { $sample: { size: 2000 } }, { $project: { category: 1, factIds: 1, predicate: 1, subjectType: 1 } },
 ]);
 
 // factId is "<subjectKey>|<predicate>": two questions about Nepal, or one fact asked two ways, share a subject.
@@ -97,19 +103,27 @@ const subjectsOf = (q) => (q.factIds ?? []).map((f) => f.split('|')[0]);
 
 // Categories take turns in a weighted random order (Efraimidis–Spirakis: key = u^(1/weight)), so heavier
 // categories come up more often but every game spreads across fields; no two picks share a subject,
-// and no template (predicate, e.g. "atomic number") is used twice in one game.
-export function spreadPick(candidates, size, picked = [], usedSubjects = new Set(), weights = {}, rng = Math.random) {
+// no template (predicate, e.g. "atomic number") is used twice in one game, and at most SAME_KIND_PER_GAME
+// questions share a subject type (so a game is not mostly "rank these countries by …").
+// relaxed drops the last two rules, for when a selection has too little variety: least-used templates come first.
+const SAME_KIND_PER_GAME = 3;
+export function spreadPick(candidates, size, picked = [], usedSubjects = new Set(), weights = {}, rng = Math.random, relaxed = false) {
   const order = [...Map.groupBy(candidates, (q) => q.category)]
     .map(([category, list]) => ({ list, weight: weights[category] ?? 1 }))
     .filter((g) => g.weight > 0)
     .map((g) => ({ ...g, key: rng() ** (1 / g.weight) }))
     .sort((a, b) => b.key - a.key);
-  const fresh = (q) => !subjectsOf(q).some((s) => usedSubjects.has(s)) && !picked.some((p) => p.predicate && p.predicate === q.predicate);
+  const uses = (q) => picked.filter((p) => p.predicate && p.predicate === q.predicate).length;
+  const newSubject = (q) => !subjectsOf(q).some((s) => usedSubjects.has(s));
+  const fresh = (q) => newSubject(q) && !uses(q)
+    && (!q.subjectType || picked.filter((p) => p.subjectType === q.subjectType).length < SAME_KIND_PER_GAME);
   for (let progress = true; picked.length < size && progress; ) {
     progress = false;
     for (const { list } of order) {
       if (picked.length >= size) break;
-      const i = list.findIndex(fresh);
+      const i = relaxed
+        ? list.reduce((best, q, j) => (newSubject(q) && (best < 0 || uses(q) < uses(list[best])) ? j : best), -1)
+        : list.findIndex(fresh);
       if (i < 0) continue;
       const [q] = list.splice(i, 1);
       subjectsOf(q).forEach((s) => usedSubjects.add(s));
@@ -128,12 +142,15 @@ async function pickQuestions(who, match, size, exclude = []) {
     questionMix(),
   ]);
   const recentQuestions = await GeneratedQuestion.find({ _id: { $in: recent.map((a) => a.questionId) } }, { factIds: 1 }).lean();
-  const { picked, usedSubjects } = spreadPick(await sampleOf(match, [...exclude, ...seen]), size, [], new Set(recentQuestions.flatMap(subjectsOf)), weights);
+  const unseen = await sampleOf(match, [...exclude, ...seen]);
+  const { picked, usedSubjects } = spreadPick(unseen, size, [], new Set(recentQuestions.flatMap(subjectsOf)), weights);
+  // Too little variety (e.g. a puzzle-only category): more of the same kind beats questions already answered.
+  if (picked.length < size) spreadPick(unseen.filter((q) => !picked.includes(q)), size, picked, usedSubjects, weights, Math.random, true);
   if (picked.length < size) {
     // Pool exhausted for this player: repeat older questions rather than end the game short,
     // and as a last resort allow a shared fact (tiny categories have few distinct facts).
     const rest = await sampleOf(match, [...exclude, ...picked.map((p) => p._id)]);
-    spreadPick(rest, size, picked, usedSubjects, weights);
+    spreadPick(rest, size, picked, usedSubjects, weights, Math.random, true);
     picked.push(...rest.filter((q) => !picked.includes(q)).slice(0, size - picked.length));
   }
   return picked.map((p) => p._id);

@@ -192,8 +192,6 @@
 .parallax { transform: translate3d(calc(var(--px, 0) * var(--d) * -1), calc(var(--py, 0) * var(--d) * -0.4), 0); transition: transform 0.4s ease-out; }
 @keyframes sway { 50% { translate: 0 3px; } }
 .sway { animation: scroll-x linear infinite, sway 3s steps(3) infinite; }
-@keyframes wave { 50% { transform: skewY(3deg) scaleX(0.94); } }
-.wave { transform-origin: 15% 0; animation: wave 2.4s steps(4) infinite; }
 @keyframes twinkle { 50% { opacity: 0.2; } }
 .twinkle { animation: twinkle 3s steps(2) infinite; }
 @keyframes fly { from { transform: translateX(-40px); } to { transform: translateX(calc(100vw + 40px)); } }
@@ -204,7 +202,7 @@
 .flap-b { opacity: 0; }
 .flap-b { animation: flapb 0.5s steps(1) infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .scroll-x, .sway, .wave, .twinkle, .bird, .flap-a, .flap-b { animation: none; }
+  .scroll-x, .sway, .twinkle, .bird, .flap-a, .flap-b { animation: none; }
   .bird { display: none; }
   .parallax { transform: none; }
 }

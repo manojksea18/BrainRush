@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { drawGlobe, moonSprite, nepalFlagSprite, nepalMapSprite, sceneLayers, sunSprite } from "@/lib/nepal-scene";
+import { drawGlobe, moonSprite, nepalMapSprite, sceneLayers, sunSprite } from "@/lib/nepal-scene";
 import { skyAt } from "@/lib/sky";
 
 // Back to front: seconds to scroll one tile, height above the bottom (art pixels), mouse depth.
@@ -60,7 +60,7 @@ export function NepalBackdrop() {
 
   useEffect(() => {
     const scale = Math.max(2, Math.min(4, Math.round(window.innerWidth / 420)));
-    setScene({ scale, layers: sceneLayers(), moon: moonSprite(), sun: sunSprite(), flag: nepalFlagSprite(), map: nepalMapSprite() });
+    setScene({ scale, layers: sceneLayers(), moon: moonSprite(), sun: sunSprite(), map: nepalMapSprite() });
     setHour(localHour());
     const tick = setInterval(() => setHour(localHour()), 60_000); // the sky follows the clock, minute by minute
 
@@ -108,11 +108,7 @@ export function NepalBackdrop() {
             <div className="font-pixel mt-1 text-[10px] tracking-[0.3em] text-[#36e2ec]">
               <span className="text-white">■</span> HIMAL · <span className="text-[#dc143c]">■</span> PAHAD · <span className="text-[#2bd46a]">■</span> TERAI
             </div>
-          </div>
-          {/* Nepal's flag on a pole at the left edge, outside the content column, waving in front of the hills. */}
-          <div className="parallax absolute left-[5%] z-[5]" style={{ bottom: 14 * scene.scale, "--d": "22px" }}>
-            <img src={scene.flag} alt="" className="wave" style={{ width: 20 * scene.scale * 1.5, imageRendering: "pixelated", filter: `brightness(${Math.max(0.8, sky.light)})` }} />
-          </div>
+          </div>
           {scene.layers.map(({ id, url, W, H }) => {
             const { secs, bottom, depth } = LAYERS[id];
             const tw = W * scene.scale;
