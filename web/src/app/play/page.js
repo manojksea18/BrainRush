@@ -52,8 +52,8 @@ export default function PlayPage() {
     setError("");
     try {
       sfx.start();
-      const { session } = await api("/games", { method: "POST", body: { mode: chosen, ...(category && { category }), ...(difficulty && { difficulty }) } });
-      router.push(`/play/${session.id}`);
+      const { session, repeats } = await api("/games", { method: "POST", body: { mode: chosen, ...(category && { category }), ...(difficulty && { difficulty }) } });
+      router.push(`/play/${session.id}${repeats ? `?repeats=${repeats}` : ""}`);
     } catch (e) {
       setError(e.message);
       setStarting(false);

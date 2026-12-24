@@ -49,8 +49,9 @@ function candidate(type, predicate, pool, rng) {
  * @param facts verified facts of one (subjectType, predicate) bucket
  * @param extraFacts Map subjectKey -> other verified facts about that subject (for fun facts)
  * @param taken Set of fingerprints that already exist
+ * @param keep built question -> false to skip it (it still counts as taken)
  */
-export function planQuestions({ type, predicate, facts, extraFacts = new Map(), count, taken, rng = Math.random }) {
+export function planQuestions({ type, predicate, facts, extraFacts = new Map(), count, taken, rng = Math.random, keep = () => true }) {
   const byId = new Map(facts.map((f) => [f.factId, f]));
   for (const list of extraFacts.values()) for (const f of list) byId.set(f.factId, f);
   const planned = [];
@@ -63,8 +64,10 @@ export function planQuestions({ type, predicate, facts, extraFacts = new Map(), 
     const extra = (extraFacts.get(subjectKey) ?? []).filter((f) => f.predicate !== predicate);
     if (extra.length) spec.funFactId = pick(extra, 1, rng)[0].factId;
     try {
-      planned.push({ spec, fingerprint: fp, built: buildQuestion(spec, byId) });
+      const built = buildQuestion(spec, byId);
       taken.add(fp);
+      if (!keep(built)) continue;
+      planned.push({ spec, fingerprint: fp, built });
     } catch (err) {
       if (!(err instanceof QuestionError)) throw err; // too close / ambiguous: try another combination
     }

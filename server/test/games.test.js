@@ -175,6 +175,12 @@ describe('game sessions', () => {
 
     // A finished game takes no more answers.
     expect((await agent.post(`/api/games/${id}/answers`).send({ index: n, answer: 1 })).status).toBe(409);
+
+    // The first game was all new; the small Estimation pool now has to repeat some, and says how many.
+    expect(body.repeats).toBe(0);
+    const again = await agent.post('/api/games').send({ mode: 'ESTIMATION' });
+    expect(again.status).toBe(201);
+    expect(again.body.repeats).toBeGreaterThan(0);
   });
 
   it('does not award XP to guests', async () => {
@@ -193,6 +199,10 @@ describe('game sessions', () => {
     const { body } = await request(app).get('/api/games/modes');
     expect(body.modes.map((m) => m.id)).toEqual(['MIXED', 'HIGHER_LOWER', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'RANKING', 'ESTIMATION']);
     expect(body.pool.find((p) => p.type === 'RANKING' && p.category === 'nepal').count).toBeGreaterThan(0);
+    // Easy questions are never served, so "easy" is neither listed nor accepted.
+    expect(body.difficulties).not.toContain('easy');
+    expect(body.pool.some((p) => p.difficulty === 'easy')).toBe(false);
+    expect((await request(app).post('/api/games').send({ mode: 'MIXED', difficulty: 'easy' })).status).toBe(400);
   });
 });
 

@@ -64,21 +64,21 @@ const daily = (agent) => agent.post('/api/games/daily');
 describe('achievements', () => {
   it('unlocks on finish, adds XP once, and never repeats', async () => {
     const agent = await player();
-    const first = await play(agent, mode('TRUE_FALSE'));
+    const first = await play(agent, mode('MIXED'));
     const codes = first.newAchievements.map((a) => a.code);
     expect(codes).toEqual(expect.arrayContaining(['first_game', 'perfect_game', 'streak_5']));
     const bonus = first.newAchievements.reduce((s, a) => s + a.xpReward, 0);
     expect(first.xpEarned).toBe(Math.round(first.score / 10) + 20 + bonus);
     expect((await agent.get('/api/auth/me')).body.user.xp).toBe(first.xpEarned);
 
-    const second = await play(agent, mode('TRUE_FALSE'));
+    const second = await play(agent, mode('MIXED'));
     expect(second.newAchievements.map((a) => a.code)).not.toContain('first_game');
     expect(await UserAchievement.countDocuments({ code: 'first_game' })).toBe(1);
   });
 
   it('does not award achievements an admin disabled', async () => {
     await Achievement.updateOne({ code: 'first_game' }, { active: false });
-    const r = await play(await player(), mode('HIGHER_LOWER'), () => false);
+    const r = await play(await player(), mode('MULTIPLE_CHOICE'), () => false);
     expect(r.newAchievements.map((a) => a.code)).not.toContain('first_game');
   });
 });
@@ -140,7 +140,7 @@ describe('leaderboards', () => {
   });
 
   it('hides disabled players', async () => {
-    await play(await player('gone'), mode('TRUE_FALSE'));
+    await play(await player('gone'), mode('MIXED'));
     await User.updateOne({ username: 'gone' }, { disabled: true });
     expect((await request(app).get('/api/leaderboards?scope=all-time')).body.entries).toEqual([]);
   });
@@ -150,7 +150,7 @@ describe('player profiles', () => {
   it('shows public stats, achievements, history and progress without private data', async () => {
     const agent = await player('dana');
     await play(agent, mode('RANKING'), () => true);
-    await play(agent, mode('HIGHER_LOWER'), (i) => i < 4);
+    await play(agent, mode('MULTIPLE_CHOICE'), (i) => i < 4);
 
     const { body } = await request(app).get('/api/players/dana');
     expect(JSON.stringify(body)).not.toMatch(/example\.com|passwordHash/);
@@ -159,10 +159,10 @@ describe('player profiles', () => {
     expect(body.stats.overall.games).toBe(2);
     expect(body.stats.domains.geography.answered).toBeGreaterThan(0);
     expect(body.history).toHaveLength(2);
-    expect(body.history[0].modeName).toBe('Higher or Lower');
+    expect(body.history[0].modeName).toBe('Multiple Choice');
     expect(body.progress).toHaveLength(1);
     expect(body.favoriteCategories[0]).toMatchObject({ slug: 'nepal', name: 'Nepal Knowledge' });
-    expect(body.personalRecords.map((r) => r.mode)).toEqual(expect.arrayContaining(['RANKING', 'HIGHER_LOWER']));
+    expect(body.personalRecords.map((r) => r.mode)).toEqual(expect.arrayContaining(['RANKING', 'MULTIPLE_CHOICE']));
     const first = body.achievements.find((a) => a.code === 'first_game');
     expect(first.unlockedAt).toBeTruthy();
     expect(body.achievements.find((a) => a.code === 'games_50').unlockedAt).toBeNull();

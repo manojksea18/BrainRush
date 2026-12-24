@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Flame, Heart, Lightbulb, Timer, XCircle } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -39,6 +39,7 @@ function useCountdown(question, servedAt, serverNow, active, onExpire) {
 export function Game() {
   const { id } = useParams();
   const router = useRouter();
+  const repeats = Number(useSearchParams().get("repeats")) || 0;
   const [session, setSession] = useState(null);
   const [feedback, setFeedback] = useState(null); // { result, question, next }
   const [error, setError] = useState("");
@@ -110,6 +111,11 @@ export function Game() {
         name: feedback.result.correct ? (feedback.next.streak >= 3 ? "loop" : "jet") : feedback.result.timedOut ? "droop" : "shake",
       }} />
       <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 pb-12">
+        {repeats > 0 && shown.index === 0 && (
+          <p role="status" className="rounded-xl border border-[var(--brand-orange)]/40 bg-card/80 px-4 py-2 text-sm text-muted-foreground">
+            You&apos;ve played every new question here, so {repeats} of these are repeats. <Link href="/play" className="underline">Try another category</Link> for fresh ones.
+          </p>
+        )}
         <div className="flex items-center justify-between text-sm">
           <span className="flex items-center gap-3 text-muted-foreground">
             Question {shown.index + 1}{lives === null && ` of ${session.total}`}

@@ -271,7 +271,8 @@ export const PUZZLE_CATEGORIES = Object.keys(GENERATORS);
 // Too basic to be fun: emoji counting and the easy puzzles (2, 4, 8, 16…, coin flips, simple discounts).
 const BASIC_KINDS = ['count', 'frequency'];
 export const isTooBasic = (built) => built.difficulty === 'easy' || BASIC_KINDS.includes(built.kind);
-export const NOT_TOO_BASIC = { $nor: [{ subjectType: 'puzzle', difficulty: 'easy' }, { subjectType: 'puzzle', predicate: { $in: BASIC_KINDS } }] };
+// Easy questions of any kind (facts too) are never served.
+export const NOT_TOO_BASIC = { $nor: [{ difficulty: 'easy' }, { subjectType: 'puzzle', predicate: { $in: BASIC_KINDS } }] };
 const numbersIn = (s) => (String(s).match(/\d[\d,]*(\.\d+)?/g) ?? []).map((x) => Number(x.replace(/,/g, '')));
 
 /** spec: { mode: 'puzzle', type, category, seed } -> the same shape buildQuestion returns. */

@@ -33,12 +33,12 @@ export async function generateQuestions(job, { rng = Math.random } = {}) {
     const extraFacts = Map.groupBy(extra, (f) => f.subjectKey);
 
     for (const type of TYPES_BY_KIND[PREDICATES[predicate].kind]) {
-      const have = await GeneratedQuestion.countDocuments({ subjectType, predicate, type, status: { $in: PENDING_OR_LIVE } });
+      const have = await GeneratedQuestion.countDocuments({ subjectType, predicate, type, status: { $in: PENDING_OR_LIVE }, ...NOT_TOO_BASIC });
       const need = Math.min(settings.targetPerBucket - have, budget, perPair);
       if (need <= 0) continue;
       // Rejected questions keep their fingerprint so the same combination isn't retried.
       const taken = new Set(await GeneratedQuestion.distinct('activeFingerprint', { subjectType, predicate, type }));
-      const batch = planQuestions({ type, predicate, facts, extraFacts, count: need, taken, rng });
+      const batch = planQuestions({ type, predicate, facts, extraFacts, count: need, taken, rng, keep: (b) => !isTooBasic(b) });
       planned.push(...batch.map((b) => ({ ...b, fact: facts.find((f) => f.factId === b.spec.factIds[0]) })));
       budget -= batch.length;
     }

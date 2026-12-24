@@ -50,9 +50,10 @@ describe('question pipeline', () => {
     const r = await generate();
     expect(r.ai).toBeNull();
     const approved = await GeneratedQuestion.find({ status: 'APPROVED' }).lean();
-    // capital: 2 types x 4, area: 5 types x 4
-    expect(approved.length).toBe(28);
+    // capital: 2 types x 4, area: 5 types x 4, minus the easy ones, which are never made
+    expect(approved.length).toBe(23);
     for (const q of approved) {
+      expect(q.difficulty).not.toBe('easy');
       expect(q.wording).toBe('template');
       expect(q.checks.every((c) => c.ok)).toBe(true);
       expect(q.sourceUrls).toContain('https://www.wikidata.org');
@@ -67,7 +68,7 @@ describe('question pipeline', () => {
     await generate();
     const second = await generate();
     expect(second.planned).toBe(0);
-    await GeneratedQuestion.updateMany({ predicate: 'area', type: 'HIGHER_LOWER' }, { status: 'REJECTED' });
+    await GeneratedQuestion.updateMany({ predicate: 'area', type: 'MULTIPLE_CHOICE' }, { status: 'REJECTED' });
     const third = await generate();
     expect(third.inserted).toBe(4);
     const fps = await GeneratedQuestion.distinct('fingerprint');
@@ -79,7 +80,7 @@ describe('question pipeline', () => {
     const r = await generate();
     expect(r.ai.inputTokens).toBeGreaterThan(0);
     const wordingCalls = calls.filter((c) => c.text.format.name === 'quiz_wording');
-    expect(wordingCalls.length).toBe(3); // 28 questions / batch of 10
+    expect(wordingCalls.length).toBe(3); // 23 questions / batch of 10
     expect(wordingCalls[0].model).toBe('test-model');
     expect(wordingCalls[0].text.format.strict).toBe(true);
     const q = await GeneratedQuestion.findOne({ status: 'APPROVED' }).lean();
@@ -108,7 +109,7 @@ describe('question pipeline', () => {
     setAiClient({ responses: { create: async () => { throw new Error('503'); } } });
     await SystemSetting.updateOne({ key: 'questionGeneration' }, { $set: { 'value.aiReview': false } });
     await generate();
-    expect(await GeneratedQuestion.countDocuments({ status: 'APPROVED', wording: 'template' })).toBe(28);
+    expect(await GeneratedQuestion.countDocuments({ status: 'APPROVED', wording: 'template' })).toBe(23);
   });
 
   it('quarantines questions when a source fact changes', async () => {
@@ -161,7 +162,7 @@ describe('admin question endpoints', () => {
     await User.updateOne({ username: 'admin1' }, { role: 'admin' });
 
     const list = await agent.get('/api/admin/questions?status=APPROVED&limit=5');
-    expect(list.body.total).toBe(28);
+    expect(list.body.total).toBe(23);
     const target = list.body.items[0]._id;
     const res = await agent.patch(`/api/admin/questions/${target}`).send({ status: 'REJECTED', reason: 'awkward' });
     expect(res.body.item).toMatchObject({ status: 'REJECTED', statusReason: 'Admin admin1: awkward' });

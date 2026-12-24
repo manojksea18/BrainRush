@@ -136,8 +136,12 @@ async function pickQuestions(who, match, size, exclude = []) {
     spreadPick(rest, size, picked, usedSubjects, weights);
     picked.push(...rest.filter((q) => !picked.includes(q)).slice(0, size - picked.length));
   }
-  return picked.map((p) => p._id);
+  const seenIds = new Set(seen.map(String));
+  return { ids: picked.map((p) => p._id), repeats: picked.filter((p) => seenIds.has(String(p._id))).length };
 }
+
+// Easy questions are never served, so "easy" is not offered as a choice.
+const PLAYABLE_DIFFICULTIES = DIFFICULTIES.filter((d) => d !== 'easy');
 
 // shortcut: 60 s in-process cache of pool sizes; move to Redis if the API runs on several instances.
 let poolCache = { at: 0, data: null };
@@ -152,7 +156,7 @@ router.get('/modes', async (_req, res) => {
   res.json({
     modes: [{ id: 'MIXED', name: SESSION_MODES.MIXED.name, timeLimitSec: null }, ...Object.entries(MODES).map(([id, m]) => ({ id, ...m }))],
     categories: CATEGORIES,
-    difficulties: DIFFICULTIES,
+    difficulties: PLAYABLE_DIFFICULTIES,
     pool: poolCache.data,
     questionsPerGame: QUESTIONS_PER_GAME,
   });
@@ -161,7 +165,7 @@ router.get('/modes', async (_req, res) => {
 const startSchema = z.object({
   mode: z.enum([...QUESTION_TYPES, 'MIXED', 'UNLIMITED']),
   category: z.string().refine((c) => CATEGORY_SLUGS.has(c), 'Unknown category').optional(),
-  difficulty: z.enum(DIFFICULTIES).optional(),
+  difficulty: z.enum(PLAYABLE_DIFFICULTIES).optional(),
 });
 
 router.post('/', validate(startSchema), async (req, res) => {
@@ -169,11 +173,11 @@ router.post('/', validate(startSchema), async (req, res) => {
   const { mode, category, difficulty } = req.body;
   // Mixed and Unlimited use every question type.
   const match = { status: 'APPROVED', ...(MODES[mode] && { type: mode }), ...(category && { category }), ...(difficulty && { difficulty }) };
-  const picked = await pickQuestions(who, match, QUESTIONS_PER_GAME);
+  const { ids: picked, repeats } = await pickQuestions(who, match, QUESTIONS_PER_GAME);
   if (picked.length < QUESTIONS_PER_GAME) return res.status(409).json({ error: `This selection has fewer than ${QUESTIONS_PER_GAME} questions. Try another category or difficulty.` });
 
   const session = await GameSession.create({ ...who, mode, category, difficulty, questionIds: picked, servedAt: null });
-  res.status(201).json({ session: await view(session) });
+  res.status(201).json({ session: await view(session), repeats }); // repeats > 0: player has seen every fresh question here
 });
 
 // Same questions for everyone today: 2 per type, picked once when first requested.
@@ -303,7 +307,7 @@ router.post('/:id/answers', validate(answerSchema), async (req, res) => {
     last = wrong >= UNLIMITED_LIVES;
     if (!last && idx === session.questionIds.length - 1) {
       const match = { status: 'APPROVED', ...(session.category && { category: session.category }), ...(session.difficulty && { difficulty: session.difficulty }) };
-      refill = await pickQuestions(owner(req, res), match, QUESTIONS_PER_GAME, session.questionIds);
+      refill = (await pickQuestions(owner(req, res), match, QUESTIONS_PER_GAME, session.questionIds)).ids;
       last = refill.length === 0; // pool exhausted: the run ends
     }
   }
