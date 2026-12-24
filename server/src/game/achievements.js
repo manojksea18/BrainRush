@@ -22,6 +22,9 @@ export const RULES = {
   high_score_2000: { name: 'High Scorer', description: 'Score 2,000 points in one game.', icon: 'trophy', xpReward: 75, check: (c) => c.session.score >= 2000 },
   all_modes: { name: 'All-Rounder', description: 'Finish a game in every mode.', icon: 'layout-grid', xpReward: 75, check: (c) => Object.keys(MODES).every((m) => c.stats.modes?.[m]?.games >= 1) },
   daily_first: { name: 'Daily Thinker', description: 'Complete a Daily Brain Challenge.', icon: 'sun', xpReward: 25, check: (c) => c.stats.modes?.DAILY?.games >= 1 },
+  yeti_15: { name: 'Fleet Footed', description: 'Stay ahead of the yeti for 15 questions.', icon: 'wind', xpReward: 75, check: (c) => c.session.mode === 'YETI' && c.session.answers.length >= 15 },
+  dare_x3: { name: 'High Roller', description: 'Win three ×3 dares in one game.', icon: 'dices', xpReward: 75, check: (c) => c.session.answers.filter((a) => a.stake === 3 && a.correct).length >= 3 },
+  avalanche_12: { name: 'Snow Surfer', description: 'Get 12 right in one Avalanche.', icon: 'mountain-snow', xpReward: 75, check: (c) => c.session.mode === 'AVALANCHE' && c.session.answers.filter((a) => a.correct).length >= 12 },
   geography_100: { name: 'Globetrotter', description: 'Answer 100 geography questions correctly.', icon: 'globe', xpReward: 100, check: (c) => c.stats.domains?.geography?.correct >= 100 },
 };
 

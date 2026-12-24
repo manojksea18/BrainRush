@@ -130,6 +130,31 @@ describe('game sessions', () => {
     expect(types.size).toBeGreaterThan(1);
   });
 
+  it('fills a puzzle-only game with unseen questions, spread over the patterns', async () => {
+    // 5 patterns, 4 questions each
+    await GeneratedQuestion.collection.insertMany(Array.from({ length: 20 }, (_, i) => ({
+      type: 'TRUE_FALSE', category: 'logical-iq', subjectType: 'puzzle', predicate: `kind${i % 5}`, difficulty: 'medium', factIds: [],
+      status: 'APPROVED', text: `Puzzle ${i}`, answer: true, fingerprint: `cap-${i}`, activeFingerprint: `cap-${i}`,
+    })));
+    try {
+      const agent = request.agent(app);
+      const play = async () => {
+        const res = await agent.post('/api/games').send({ mode: 'TRUE_FALSE', category: 'logical-iq' });
+        expect(res.status).toBe(201);
+        const { questionIds, guestId } = await GameSession.findById(res.body.session.id).lean();
+        await QuestionAttempt.insertMany(questionIds.map((questionId) => ({ sessionId: res.body.session.id, guestId, questionId })));
+        return GeneratedQuestion.find({ _id: { $in: questionIds } }).lean();
+      };
+      const [first, second] = [await play(), await play()];
+      expect(new Set([...first, ...second].map((q) => String(q._id))).size).toBe(20); // nothing repeats while unseen ones are left
+      for (const game of [first, second]) {
+        expect([...Map.groupBy(game, (q) => q.predicate).values()].map((l) => l.length)).toEqual([2, 2, 2, 2, 2]);
+      }
+    } finally {
+      await GeneratedQuestion.deleteMany({ fingerprint: /^cap-/ });
+    }
+  });
+
   it('explains when a selection has no questions', async () => {
     const res = await request.agent(app).post('/api/games').send({ mode: 'HIGHER_LOWER', category: 'space' });
     expect(res.status).toBe(409);

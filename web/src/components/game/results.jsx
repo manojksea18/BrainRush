@@ -9,7 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { SiteHeader } from "@/components/site-header";
 import { api } from "@/lib/api";
-import { answerText, formatDuration, sessionTitle, shareText } from "@/lib/game";
+import { answerText, formatDuration, sessionTitle, shareText, signedPoints } from "@/lib/game";
 import { cn } from "@/lib/utils";
 import { AchievementIcon } from "@/components/achievement-icon";
 
@@ -134,7 +134,7 @@ export function Results() {
                 <div className="flex items-start gap-2">
                   {item.correct ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-400" aria-label="Correct" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-label="Incorrect" />}
                   <p className="font-medium">{item.prompt}</p>
-                  <span className="ml-auto tabular-nums text-muted-foreground">+{item.points}</span>
+                  <span className="ml-auto tabular-nums text-muted-foreground">{signedPoints(item.points)}</span>
                 </div>
                 <p className="text-muted-foreground">
                   You: {item.timedOut ? "Time ran out" : answerText(item, item.yourAnswer)} · Answer: <span className="text-foreground">{answerText(item, item.correctAnswer)}</span>

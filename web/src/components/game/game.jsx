@@ -8,31 +8,37 @@ import { CheckCircle2, Flame, Heart, Lightbulb, Timer, XCircle } from "lucide-re
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SiteHeader } from "@/components/site-header";
 import { AnswerInput } from "@/components/game/answer-input";
+import { Dare, YetiTrack } from "@/components/game/extra-modes";
 import { api } from "@/lib/api";
-import { answerText } from "@/lib/game";
 import { cn } from "@/lib/utils";
 import { sfx } from "@/lib/sound";
-import { sessionTitle } from "@/lib/game";
+import { answerText, sessionTitle, signedPoints } from "@/lib/game";
 
-function useCountdown(question, servedAt, serverNow, active, onExpire) {
+const AVALANCHE_SEC = 60;
+
+// Seconds left on the question, or on the whole run in Avalanche (which has an endsAt).
+function useCountdown(session, active, onExpire) {
+  const { question, servedAt, serverNow, endsAt } = session ?? {};
   const [left, setLeft] = useState(question?.timeLimitSec ?? 0);
   const expire = useRef(onExpire);
   useEffect(() => { expire.current = onExpire; });
   useEffect(() => {
     if (!question || !active) return;
     // Server clock decides; translate its remaining time onto the local clock.
-    const remaining = question.timeLimitSec * 1000 - (new Date(serverNow) - new Date(servedAt));
-    const deadline = Date.now() + remaining;
+    const now = new Date(serverNow);
+    const start = Date.now();
+    const forQuestion = question.timeLimitSec * 1000 - (now - new Date(servedAt));
+    const forRun = endsAt ? new Date(endsAt) - now : Infinity;
     let fired = false;
     const tick = () => {
-      const ms = deadline - Date.now();
-      setLeft(Math.max(0, ms / 1000));
-      if (ms <= 0 && !fired) { fired = true; expire.current(); }
+      const gone = Date.now() - start;
+      setLeft(Math.max(0, (endsAt ? forRun : forQuestion) - gone) / 1000);
+      if (gone >= Math.min(forQuestion, forRun) && !fired) { fired = true; expire.current(); }
     };
     tick();
     const t = setInterval(tick, 100);
     return () => clearInterval(t);
-  }, [question, servedAt, serverNow, active]);
+  }, [question, servedAt, serverNow, endsAt, active]);
   return left;
 }
 
@@ -42,6 +48,7 @@ export function Game() {
   const repeats = Number(useSearchParams().get("repeats")) || 0;
   const [session, setSession] = useState(null);
   const [feedback, setFeedback] = useState(null); // { result, question, next }
+  const [flash, setFlash] = useState(null); // Avalanche: { id, correct, points } of the answer just given
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -50,19 +57,38 @@ export function Game() {
   const submit = useCallback(async (answer) => {
     if (!session?.question || sending || feedback) return;
     setSending(true);
+    setError("");
     try {
       const d = await api(`/games/${id}/answers`, { method: "POST", body: { index: session.index, answer } });
-      (d.result.correct ? sfx.correct : sfx.wrong)();
+      if (d.result) (d.result.correct ? sfx.correct : sfx.wrong)();
+      if (session.mode === "AVALANCHE") { // no pause to read: the next question came with this answer
+        if (d.session.status === "finished") { sfx.win(); return router.push(`/results/${id}`); }
+        setFlash({ id: session.question.id, correct: d.result.correct, points: d.result.points.total });
+        return setSession(d.session);
+      }
       setFeedback({ result: d.result, question: session.question, next: d.session });
     } catch (e) {
       setError(e.message);
     } finally {
       setSending(false);
     }
-  }, [id, session, sending, feedback]);
+  }, [id, session, sending, feedback, router]);
+
+  async function dare(stake) {
+    setSending(true);
+    setError("");
+    try {
+      sfx.start();
+      setSession((await api(`/games/${id}/dare`, { method: "POST", body: { index: session.index, stake } })).session);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSending(false);
+    }
+  }
 
   const q = session?.question;
-  const left = useCountdown(q, session?.servedAt, session?.serverNow, !feedback && session?.status === "active", () => submit(null));
+  const left = useCountdown(session, !feedback && session?.status === "active", () => submit(null));
   // Tick for each of the last five seconds.
   const secs = Math.ceil(left);
   useEffect(() => { if (q && !feedback && secs > 0 && secs <= 5) sfx.tick(); }, [secs, q, feedback]);
@@ -96,17 +122,19 @@ export function Game() {
   }
 
   const shown = feedback?.question ?? q;
-  const pct = shown ? (left / shown.timeLimitSec) * 100 : 0;
+  const avalanche = session.mode === "AVALANCHE";
+  const pct = shown ? (left / (avalanche ? AVALANCHE_SEC : shown.timeLimitSec)) * 100 : 0;
   const score = feedback?.next.score ?? session.score;
   const streak = feedback?.next.streak ?? session.streak;
   const lives = feedback?.next.lives ?? session.lives;
+  const gap = feedback?.next.yetiGap ?? session.yetiGap;
 
   return (
     <div className="flex flex-1 flex-col">
       <SiteHeader>
         <span className="pixel text-[10px] text-primary">{sessionTitle(session)}</span>
       </SiteHeader>
-      <BouncingBrain reaction={feedback && {
+      <BouncingBrain reaction={flash ? { key: flash.id, name: flash.correct ? "jet" : "shake" } : feedback && {
         key: feedback.question.id,
         name: feedback.result.correct ? (feedback.next.streak >= 3 ? "loop" : "jet") : feedback.result.timedOut ? "droop" : "shake",
       }} />
@@ -118,7 +146,7 @@ export function Game() {
         )}
         <div className="flex items-center justify-between text-sm">
           <span className="flex items-center gap-3 text-muted-foreground">
-            Question {shown.index + 1}{lives === null && ` of ${session.total}`}
+            Question {(shown?.index ?? session.index) + 1}{!session.endless && ` of ${session.total}`}
             {lives !== null && (
               <span className="flex gap-1" aria-label={`${lives} lives left`}>
                 {[0, 1, 2].map((i) => <Heart key={i} className={cn("size-4", i < lives ? "fill-accent text-accent" : "text-muted-foreground/40")} aria-hidden />)}
@@ -130,16 +158,29 @@ export function Game() {
             <span className="font-semibold tabular-nums">{score.toLocaleString()} pts</span>
           </div>
         </div>
-        <div className={cn("h-1.5 overflow-hidden rounded-full bg-muted", lives !== null && "hidden")} aria-hidden>
-          <div className="h-full bg-gradient-to-r from-primary to-accent transition-all" style={{ width: `${((shown.index + (feedback ? 1 : 0)) / session.total) * 100}%` }} />
+        <div className={cn("h-1.5 overflow-hidden rounded-full bg-muted", session.endless && "hidden")} aria-hidden>
+          <div className="h-full bg-gradient-to-r from-primary to-accent transition-all" style={{ width: `${(((shown?.index ?? session.index) + (feedback ? 1 : 0)) / session.total) * 100}%` }} />
         </div>
 
+        {gap !== null && <YetiTrack gap={gap} />}
+        {avalanche && (
+          <div className="flex h-12 items-center gap-4">
+            <span className={cn("pixel text-3xl tabular-nums", left < 10 ? "text-destructive" : "glitch")} aria-hidden>{secs}</span>
+            {flash && <span key={flash.id} role="status" className={cn("pixel text-xs", flash.correct ? "text-emerald-400" : "text-accent")}>{flash.correct ? `+${flash.points}` : "−3 seconds"}</span>}
+          </div>
+        )}
+
         <AnimatePresence mode="wait">
+          {!shown && session.upNext && (
+            <motion.div key={`dare-${session.index}`} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.15 } }}>
+              <Dare upNext={session.upNext} disabled={sending} onPick={dare} />
+            </motion.div>
+          )}
           {/* Each question springs up from below (slight overshoot); the finished one floats away upwards, shrinking and blurring. */}
-          <motion.section key={shown.id}
+          {shown && <motion.section key={shown.id}
             initial={{ opacity: 0, y: 46, scale: 0.92 }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: { duration: 0.7, ease: [0.2, 1.5, 0.4, 1] } }}
-            exit={{ opacity: 0, y: -28, scale: 0.9, filter: "blur(2px)", transition: { duration: 0.5, ease: "easeIn" } }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: { duration: avalanche ? 0.2 : 0.7, ease: [0.2, 1.5, 0.4, 1] } }}
+            exit={{ opacity: 0, y: -28, scale: 0.9, filter: "blur(2px)", transition: { duration: avalanche ? 0.08 : 0.5, ease: "easeIn" } }}
             className="flex flex-col gap-6">
             <div className="flex items-center gap-3">
               <Timer className={cn("size-4", left < 5 && !feedback ? "text-destructive" : "text-muted-foreground")} aria-hidden />
@@ -151,12 +192,13 @@ export function Game() {
 
             <div className="flex flex-wrap gap-2 text-xs">
               <span className="rounded-full bg-secondary px-2 py-0.5 capitalize">{shown.difficulty}</span>
+              {session.stake > 1 && <span className="rounded-full bg-accent px-2 py-0.5 font-bold text-accent-foreground">×{session.stake} dare</span>}
             </div>
-            <h1 className="text-balance font-sans text-2xl font-bold normal-case tracking-normal sm:text-3xl">{shown.prompt}</h1>
+            <h1 className="whitespace-pre-line text-balance font-sans text-2xl font-bold normal-case tracking-normal sm:text-3xl">{shown.prompt}</h1>
 
             {!feedback && <AnswerInput question={shown} disabled={sending} onAnswer={submit} />}
             {feedback && <Feedback {...feedback} onNext={next} />}
-          </motion.section>
+          </motion.section>}
         </AnimatePresence>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </main>
@@ -185,9 +227,9 @@ function Feedback({ result, question, next, onNext }) {
         <p className="text-xl font-semibold">
           {result.correct ? "Correct!" : result.timedOut ? "Time's up!" : partial ? "Close!" : "Not quite."}
         </p>
-        <span className="ml-auto text-lg font-bold tabular-nums">+{result.points.total}</span>
+        <span className="ml-auto text-lg font-bold tabular-nums">{signedPoints(result.points.total)}</span>
       </div>
-      {result.points.total > 0 && (
+      {result.points.total > 0 && next.mode !== "DARE" && ( // a dare's stake changes the total, so the parts wouldn't add up
         <p className="text-xs text-muted-foreground">
           {result.points.base} base · {result.points.speed} speed · {result.points.streakBonus} streak
         </p>

@@ -47,7 +47,8 @@ export function buildQuery({ selector, keyProperty }, predicate) {
   ${selector}
   ${statement}
   ${keyProperty ? `OPTIONAL { ?item wdt:${keyProperty} ?key }` : ''}
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+  # "mul": names that are the same in every language (many films and people) are no longer stored as "en".
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
 }`;
 }
 

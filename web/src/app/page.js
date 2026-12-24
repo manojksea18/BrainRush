@@ -3,14 +3,8 @@ import { Database, Gamepad2, ShieldCheck } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { ArcadeHero } from "@/components/home/arcade-hero";
 import { LeaderboardPreview } from "@/components/home/leaderboard-preview";
+import { ModeCards } from "@/components/home/mode-cards";
 import { CategoriesGrid } from "@/components/home/categories-grid";
-import { MODE_META } from "@/lib/game";
-import { cn } from "@/lib/utils";
-
-const FEATURED = [
-  ["MIXED", "Mixed Challenge"], ["HIGHER_LOWER", "Higher or Lower"], ["MULTIPLE_CHOICE", "Multiple Choice"], ["TRUE_FALSE", "True or False"],
-  ["RANKING", "Ranking"], ["ESTIMATION", "Closest Wins"],
-];
 
 const STEPS = [
   { icon: Database, title: "Real data in", text: "Facts are collected automatically from open sources like Wikidata and the World Bank." },
@@ -27,20 +21,7 @@ export default function Home() {
 
         <section className="flex flex-col gap-4">
           <h2 className="text-sm">Game modes</h2>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURED.map(([id, name]) => {
-              const { icon: Icon, blurb, accent } = MODE_META[id];
-              return (
-                <li key={id}>
-                  <Link href="/play" className="neon-box flex h-full flex-col gap-3 bg-card p-5 transition-colors hover:bg-primary/10">
-                    <span className={cn("grid size-10 place-items-center bg-gradient-to-br text-white", accent)}><Icon className="size-5" aria-hidden /></span>
-                    <span className="pixel text-[9px]">{name}</span>
-                    <span className="text-sm text-muted-foreground">{blurb}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <ModeCards />
         </section>
 
         <div className="grid gap-6 lg:grid-cols-2">

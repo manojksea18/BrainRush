@@ -11,6 +11,7 @@ const RULES = [
   "Press start for random questions from every category, as long as you last.",
   "You have 3 lives: each wrong answer costs one.",
   "Five formats: higher or lower, choice, true or false, ranking, estimation.",
+  "New in all modes: outrun the yeti, bet on Triple Dare, or race a 60-second avalanche.",
   "Faster answers and streaks score more.",
   "The daily challenge: 10 questions, same for everyone, one ranked try a day.",
 ];

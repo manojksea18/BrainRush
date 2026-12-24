@@ -3,7 +3,7 @@ import { getSetting } from '../models/SystemSetting.js';
 // Admin-overridable via systemSettings { key: 'questionGeneration' }.
 export const generationSettings = () =>
   getSetting('questionGeneration', {
-    targetPerBucket: 30, // approved+pending questions wanted per (subjectType, predicate, type)
+    targetPerBucket: 60, // approved+pending questions wanted per (subjectType, predicate, type)
     maxPerRun: 60, // cap on new questions per generation job (cost control)
     batchSize: 10, // questions per OpenAI request
     model: process.env.OPENAI_MODEL || null,
